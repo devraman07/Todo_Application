@@ -1,9 +1,19 @@
-import { pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, unique, sql } from "drizzle-orm/pg-core";
 
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`now()`),
+};
+
+// ─── users ───────────────────────────────────────────────
 export const users = pgTable("users", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull().unique(),
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull(), // Case-insensitive email using citext extension
   passwordHash: text("password_hash").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+  displayName: varchar("display_name", { length: 100 }),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  unique("users_email_key").on(t.email),
+]);

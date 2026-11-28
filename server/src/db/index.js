@@ -1,5 +1,6 @@
-import { drizzle } from "drizzle-orm/neon-http";
-import { neon } from "@neondatabase/serverless";
+import { Pool, neonConfig } from '@neondatabase/serverless';
+import { drizzle } from 'drizzle-orm/neon-serverless';
+import ws from 'ws';
 import * as schema from "../schemas/index.js";
 import dotenv from "dotenv";
 
@@ -10,14 +11,14 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-const sql = neon(process.env.DATABASE_URL);
-const db = drizzle(sql, { schema });
+neonConfig.webSocketConstructor = ws; // required on Node 20; not needed on Node 22+
 
-// Test connection
-sql`SELECT 1`.then(() => {
-  console.log('Database connection test: OK');
-}).catch(e => {
-  console.error('Database connection test: FAILED', e.message);
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,   // pooled host
+  max: 10,                              // keep small per instance; Neon pooler handles fan-out
+  idleTimeoutMillis: 10_000,
 });
 
-export { db };
+const db = drizzle({ client: pool, schema });
+
+export { db, pool };
