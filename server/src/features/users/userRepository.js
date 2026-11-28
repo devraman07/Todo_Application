@@ -1,9 +1,10 @@
 import { db } from "../../db/index.js";
-import { users } from "../../schemas/index.js";
+import { users, lists } from "../../schemas/index.js";
 import { eq } from "drizzle-orm";
+import { v4 as uuidv4 } from "uuid";
 
 export const userRepository = {
-   async create(userData) {
+  async create(userData) {
     const [user] = await db
       .insert(users)
       .values(userData)
@@ -19,11 +20,23 @@ export const userRepository = {
     return result;
   },
 
- async findByName(name) {
+  async findByEmail(email) {
     const [user] = await db
       .select()
       .from(users)
-      .where(eq(users.name, name))
+      .where(eq(users.email, email))
+      .limit(1);
+
+    return user || null;
+  },
+
+  // Keep findByName for backward compatibility but mark as deprecated
+  async findByName(name) {
+    // Note: This looks up by name, not email. Use findByEmail for contract compliance.
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.displayName, name))
       .limit(1);
 
     return user || null;
@@ -45,5 +58,21 @@ export const userRepository = {
   async delete(id) {
     const [user] = await db.delete(users).where(eq(users.id, id)).returning();
     return user;
+  },
+
+  // Create Inbox list for a newly registered user
+  async createInbox(userId) {
+    const [list] = await db
+      .insert(lists)
+      .values({
+        id: uuidv4(),
+        userId,
+        name: "Inbox",
+        isInbox: true,
+        position: 0,
+      })
+      .returning();
+
+    return list;
   },
 };

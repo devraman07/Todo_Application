@@ -1,141 +1,342 @@
 import { userService } from "./userService.js";
+import { buildErrorBody } from "../../errors/response.js";
+import { CODES } from "../../errors/codes.js";
+import jwt from "jsonwebtoken";
 
 export const userController = {
-  // Register
-  async register(req, res) {
+  // Register - POST /v1/auth/register
+  async register(req, res, next) {
     try {
-      const { name, password } = req.body;
+      const { email, password, displayName } = req.body;
 
-      console.log("STEP 1: Extracting request body");
+      // Trim and lowercase email
+      const normalizedEmail = email?.trim().toLowerCase();
 
-      if (!name || !password) {
-        console.log("❌ Validation failed: Missing name or password");
-
-        return res.status(400).json({
-          success: false,
-          message: "Name and password are required",
-        });
+      // Validate required fields
+      if (!normalizedEmail || !password) {
+        return res.status(400).json(
+          buildErrorBody({
+            statusCode: 400,
+            code: CODES.VALIDATION_FAILED,
+            message: "One or more fields are invalid.",
+            requestId: req.requestId,
+            details: [{ field: "email" }, { field: "password" }]
+          })
+        );
       }
 
-      console.log("STEP 2: Input validation successful");
-      console.log("Registering user:", name);
+      // Validate email format (basic check)
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(normalizedEmail)) {
+        return res.status(400).json(
+          buildErrorBody({
+            statusCode: 400,
+            code: CODES.VALIDATION_FAILED,
+            message: "Invalid email format.",
+            requestId: req.requestId,
+            details: [{ field: "email" }]
+          })
+        );
+      }
 
-      console.log("STEP 3: Calling userService.register()");
+      // Validate password length (12-72 bytes per contract)
+      const passwordBytes = Buffer.from(password).length;
+      if (passwordBytes < 12 || passwordBytes > 72) {
+        return res.status(400).json(
+          buildErrorBody({
+            statusCode: 400,
+            code: CODES.VALIDATION_FAILED,
+            message: "Password must be between 12 and 72 bytes.",
+            requestId: req.requestId,
+            details: [{ field: "password" }]
+          })
+        );
+      }
 
-      const user = await userService.register(name.trim(), password);
+      // Validate displayName length (1-100 chars, trimmed per contract)
+      const trimmedDisplayName = displayName ? displayName.trim() : undefined;
+      if (trimmedDisplayName && (trimmedDisplayName.length < 1 || trimmedDisplayName.length > 100)) {
+        return res.status(400).json(
+          buildErrorBody({
+            statusCode: 400,
+            code: CODES.VALIDATION_FAILED,
+            message: "displayName must be between 1 and 100 characters.",
+            requestId: req.requestId,
+            details: [{ field: "displayName" }]
+          })
+        );
+      }
 
-      console.log("STEP 4: User service completed successfully");
-      console.log("Created User ID:", user.id);
+      const user = await userService.register(normalizedEmail, password, trimmedDisplayName);
 
-      const { passwordHash, ...userWithoutPassword } = user;
+      // Set refresh cookie per contract
+      const cookieOptions = {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/v1/auth",
+        maxAge: 2592000, // 30 days
+      };
 
-     
+      res.cookie("refresh_token", user.refreshToken, cookieOptions);
+
+      const userResponse = {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        createdAt: user.createdAt,
+        deletionScheduledAt: user.deletedAt,
+      };
 
       return res.status(201).json({
-        success: true,
-        message: "User registered successfully",
-        data: userWithoutPassword,
+        error: {
+          code: "SUCCESS",
+          message: "User registered successfully",
+          requestId: req.requestId,
+        },
+        user: userResponse,
+        accessToken: user.accessToken,
+        expiresIn: 900,
       });
     } catch (error) {
-      
-
-      return res
-        .status(error.message === "User already exists" ? 409 : 500)
-        .json({
-          success: false,
-          message: error.message,
-        });
+      next(error); // Pass to error middleware
     }
   },
 
-  
-  async login(req, res) {
+  // Login - POST /v1/auth/login
+  async login(req, res, next) {
     try {
-      const { name, password } = req.body;
+      const { email, password } = req.body;
 
-      if (!name || !password) {
-        return res.status(400).json({
-          success: false,
-          message: "Name and password are required",
-        });
+      if (!email || !password) {
+        return res.status(400).json(
+          buildErrorBody({
+            statusCode: 400,
+            code: CODES.VALIDATION_FAILED,
+            message: "One or more fields are invalid.",
+            requestId: req.requestId,
+            details: [{ field: "email" }, { field: "password" }]
+          })
+        );
       }
 
-      const { user, token } = await userService.login(name.trim(), password);
+      const { user, accessToken, deletionCancelled } = await userService.login(email, password);
 
-      const { passwordHash, ...userWithoutPassword } = user;
+      // Set refresh cookie per contract
+      const cookieOptions = {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/v1/auth",
+        maxAge: 2592000, // 30 days
+      };
+
+      res.cookie("refresh_token", user.refreshToken, cookieOptions);
+
+      // Build user response (without password hash) - exactly: id, email, displayName, createdAt, deletionScheduledAt
+      const userWithoutPassword = {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        createdAt: user.createdAt,
+        deletionScheduledAt: user.deletedAt,
+      };
 
       return res.status(200).json({
-        success: true,
-        message: "Login successful",
-        data: {
-          user: userWithoutPassword,
-          token,
+        error: {
+          code: "SUCCESS",
+          message: "Login successful",
+          requestId: req.requestId,
+        },
+        user: userWithoutPassword,
+        accessToken,
+        expiresIn: 900,
+        deletionCancelled,
+      });
+    } catch (error) {
+      next(error); // Pass to error middleware
+    }
+  },
+
+  // Refresh - POST /v1/auth/refresh
+  async refresh(req, res, next) {
+    try {
+      const user = req.user;
+
+      if (!user) {
+        return res.status(401).json(
+          buildErrorBody({
+            statusCode: 401,
+            code: CODES.UNAUTHENTICATED,
+            message: "Unauthenticated",
+            requestId: req.requestId,
+          })
+        );
+      }
+
+      // Generate new access token (JWT, HS256, 15 minutes)
+      const accessToken = jwt.sign(
+        {
+          sub: user.id,
+          email: user.email,
+        },
+        process.env.JWT_SECRET,
+        {
+          expiresIn: "900s",
+        }
+      );
+
+      const userResponse = {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        createdAt: user.createdAt,
+        deletionScheduledAt: user.deletedAt,
+      };
+
+      return res.status(200).json({
+        error: {
+          code: "SUCCESS",
+          message: "Token refreshed successfully",
+          requestId: req.requestId,
+        },
+        user: userResponse,
+        accessToken,
+        expiresIn: 900,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  // Logout - POST /v1/auth/logout
+  async logout(req, res, next) {
+    try {
+      // Clear refresh cookie per contract
+      res.clearCookie("refresh_token", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/v1/auth",
+      });
+
+      return res.status(200).json({
+        error: {
+          code: "SUCCESS",
+          message: "Logged out successfully",
+          requestId: req.requestId,
         },
       });
     } catch (error) {
-      console.error("Login error:", error);
+      next(error);
+    }
+  },
 
-      return res.status(401).json({
-        success: false,
-        message: error.message,
+  // Me - GET /v1/auth/me
+  async me(req, res, next) {
+    try {
+      const user = req.user;
+
+      if (!user) {
+        return res.status(401).json(
+          buildErrorBody({
+            statusCode: 401,
+            code: CODES.UNAUTHENTICATED,
+            message: "Unauthenticated",
+            requestId: req.requestId,
+          })
+        );
+      }
+
+      const userResponse = {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        createdAt: user.createdAt,
+        deletionScheduledAt: user.deletedAt,
+      };
+
+      return res.status(200).json({
+        error: {
+          code: "SUCCESS",
+          message: "User info retrieved successfully",
+          requestId: req.requestId,
+        },
+        user: userResponse,
       });
+    } catch (error) {
+      next(error);
     }
   },
 
   // Get profile
-  async getProfile(req, res) {
+  async getProfile(req, res, next) {
     try {
       const user = await userService.getUserById(req.user.userId);
 
-      const { passwordHash, ...userWithoutPassword } = user;
+      const userWithoutPassword = {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        createdAt: user.createdAt,
+        deletionScheduledAt: user.deletedAt,
+      };
 
       return res.status(200).json({
-        success: true,
-        data: userWithoutPassword,
+        error: {
+          code: "SUCCESS",
+          message: "Profile retrieved successfully",
+          requestId: req.requestId,
+        },
+        user: userWithoutPassword,
       });
     } catch (error) {
-      return res.status(404).json({
-        success: false,
-        message: error.message,
-      });
+      next(error);
     }
   },
 
-  // Get all users
-  async getAllUsers(req, res) {
+  // Get all users (admin only typically, but included in routes)
+  async getAllUsers(req, res, next) {
     try {
       const users = await userService.getAllUsers();
 
       const usersWithoutPassword = users.map(
-        ({ passwordHash, ...user }) => user,
+        ({ passwordHash, ...user }) => ({
+          id: user.id,
+          email: user.email,
+          displayName: user.displayName,
+          createdAt: user.createdAt,
+          deletionScheduledAt: user.deletedAt,
+        })
       );
 
       return res.status(200).json({
-        success: true,
+        error: {
+          code: "SUCCESS",
+          message: "Users retrieved successfully",
+          requestId: req.requestId,
+        },
         data: usersWithoutPassword,
       });
     } catch (error) {
-      return res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      next(error);
     }
   },
 
   // Delete user
-  async deleteUser(req, res) {
+  async deleteUser(req, res, next) {
     try {
       const user = await userService.deleteUser(Number(req.params.id));
 
       return res.status(200).json({
-        success: true,
-        message: "User deleted successfully",
+        error: {
+          code: "SUCCESS",
+          message: "User deleted successfully",
+          requestId: req.requestId,
+        },
       });
     } catch (error) {
-      return res.status(404).json({
-        success: false,
-        message: error.message,
-      });
+      next(error);
     }
   },
 };

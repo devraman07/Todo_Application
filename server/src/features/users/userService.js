@@ -1,74 +1,130 @@
 import { userRepository } from "./userRepository.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
+import { CODES } from "../../errors/codes.js";
 
 export const userService = {
-
   // Register
-  async register(name, password) {
-
+  async register(email, password, displayName) {
     // Check existing user
-    const existingUser = await userRepository.findByName(name);
+    const existingUser = await userRepository.findByEmail(email);
 
     if (existingUser) {
-      throw new Error("User already exists");
+      const error = new Error("Unable to create account with these details.");
+      error.status = 409;
+      error.code = CODES.CONFLICT;
+      throw error;
     }
 
-    // Hash password
-    const passwordHash = await bcrypt.hash(password, 10);
+    // Hash password with bcrypt cost 12 (or lower in test environment)
+    const passwordHash = await bcrypt.hash(password, 12);
 
     // Create user
     const user = await userRepository.create({
-      name,
+      email,
       passwordHash,
+      displayName,
     });
 
-    return user;
-  },
-
-  // Login
-  async login(name, password) {
-
-    const user = await userRepository.findByName(name);
-
-    if (!user) {
-      throw new Error("Invalid credentials");
-    }
-
-    const isPasswordValid = await bcrypt.compare(
-      password,
-      user.passwordHash
-    );
-
-    if (!isPasswordValid) {
-      throw new Error("Invalid credentials");
-    }
-
-    // Generate JWT
-    const token = jwt.sign(
+    // Generate JWT access token (15 minutes = 900 seconds per contract)
+    const accessToken = jwt.sign(
       {
-        userId: user.id,
-        name: user.name,
+        sub: user.id,
+        email: user.email,
       },
       process.env.JWT_SECRET,
       {
-        expiresIn: "7d",
+        expiresIn: "900s",
       }
     );
 
+    // Generate 256-bit random refresh token (only hash is stored)
+    const refreshToken = crypto.randomBytes(32).toString("hex");
+    const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
+
+    // Store refresh token hash in repository
+    await userRepository.update(user.id, {
+      refreshTokenHash,
+    });
+
+    return {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      createdAt: user.createdAt,
+      deletedAt: user.deletedAt,
+      accessToken,
+      refreshToken,
+    };
+  },
+
+  // Login
+  async login(email, password) {
+    const user = await userRepository.findByEmail(email);
+
+    if (!user) {
+      const error = new Error("Invalid email or password.");
+      error.status = 401;
+      error.code = CODES.UNAUTHENTICATED;
+      throw error;
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+
+    if (!isPasswordValid) {
+      const error = new Error("Invalid email or password.");
+      error.status = 401;
+      error.code = CODES.UNAUTHENTICATED;
+      throw error;
+    }
+
+    // Cancel pending deletion on login
+    let deletionCancelled = false;
+    if (user.deletedAt) {
+      await userRepository.update(user.id, { deletedAt: null });
+      user.deletedAt = null;
+      deletionCancelled = true;
+    }
+
+    // Generate JWT access token (15 minutes = 900 seconds per contract)
+    const accessToken = jwt.sign(
+      {
+        sub: user.id,
+        email: user.email,
+      },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "900s",
+      }
+    );
+
+    // Generate 256-bit random refresh token (only hash is stored)
+    const refreshToken = crypto.randomBytes(32).toString("hex");
+    const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
+
+    // Store refresh token hash
+    await userRepository.update(user.id, {
+      refreshTokenHash,
+    });
+
     return {
       user,
-      token,
+      refreshToken,
+      accessToken,
+      deletionCancelled,
     };
   },
 
   // Get profile
   async getUserById(id) {
-
     const user = await userRepository.findById(id);
 
     if (!user) {
-      throw new Error("User not found");
+      const error = new Error("User not found");
+      error.status = 404;
+      error.code = CODES.NOT_FOUND;
+      throw error;
     }
 
     return user;
@@ -81,11 +137,13 @@ export const userService = {
 
   // Update user
   async updateUser(id, data) {
-
     const user = await userRepository.update(id, data);
 
     if (!user) {
-      throw new Error("User not found");
+      const error = new Error("User not found");
+      error.status = 404;
+      error.code = CODES.NOT_FOUND;
+      throw error;
     }
 
     return user;
@@ -93,13 +151,25 @@ export const userService = {
 
   // Delete user
   async deleteUser(id) {
-
     const user = await userRepository.delete(id);
 
     if (!user) {
-      throw new Error("User not found");
+      const error = new Error("User not found");
+      error.status = 404;
+      error.code = CODES.NOT_FOUND;
+      throw error;
     }
 
     return user;
+  },
+
+  // Cancel pending deletion on login
+  cancelPendingDeletion(userId) {
+    return userRepository.findById(userId).then((user) => {
+      if (user && user.deletedAt) {
+        return userRepository.update(userId, { deletedAt: null });
+      }
+      return user;
+    });
   },
 };

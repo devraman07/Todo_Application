@@ -1,4 +1,5 @@
-import { pgTable, uuid, text, timestamp, index, unique, sql } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, index, unique } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { users } from "./userSchema.js";
 
 const timestamps = {
