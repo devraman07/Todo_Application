@@ -47,7 +47,7 @@ Automated checks (axe) in CI, plus manual screen reader testing before each rele
 
 Maintainability
 
-TypeScript across frontend and backend, with strict mode enabled.
+javascript across frontend and backend, with strict mode enabled.
 Modular monolith: code is organized by feature module (auth, tasks, lists), so the expense module can be added without restructuring.
 Linting and formatting (ESLint, Prettier) enforced in CI.
 Test coverage target: 80% for service/business logic, plus integration tests for every API endpoint and E2E tests for critical flows.
