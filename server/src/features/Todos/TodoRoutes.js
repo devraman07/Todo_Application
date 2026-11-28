@@ -9,7 +9,9 @@ router.use(authMiddleware);
 router.post("/", authMiddleware, todoController.createTodo);
 router.get("/", todoController.getUserTodos);
 router.get("/:id", todoController.getTodoById);
-router.put("/:id", todoController.updateTodo);
-router.delete("/:id", todoController.deleteTodo);
+router.patch("/:id", todoController.updateTodo);
+router.post("/:id/complete", authMiddleware, todoController.completeTodo);
+router.post("/:id/reopen", authMiddleware, todoController.reopenTodo);
+router.delete("/:id", authMiddleware, todoController.deleteTodo);
 
 export default router;
