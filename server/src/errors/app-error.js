@@ -1,9 +1,9 @@
 // Base AppError class — all application errors extend this.
 // Holds status code, error code, message, and optional details array.
 
-import { Code } from './codes.js'
+import {CODES } from "./codes.js"
 
-class AppError extends Error {
+ export class AppError extends Error {
   constructor({ status, code, message, details } = {}) {
     super(message)
     this.name = this.constructor.name
@@ -17,4 +17,3 @@ class AppError extends Error {
   }
 }
 
-export default AppError

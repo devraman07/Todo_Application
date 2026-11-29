@@ -54,6 +54,10 @@ export function mapError(error, opts = {}) {
         return { statusCode: 409, code: CODES.CONFLICT }
       case '23503': // foreign key violation
         return { statusCode: 404, code: CODES.NOT_FOUND }
+      case '23502': // not_null_violation - missing required field (e.g. user_id, list_id)
+        // This is a server bug (missing user_id or list_id), not a client error
+        // Return 500 INTERNAL_ERROR so the detail is logged but not exposed to the client
+        return { statusCode: 500, code: CODES.INTERNAL_ERROR }
       case '23514': // check violation
         return { statusCode: 400, code: CODES.VALIDATION_FAILED }
       default:

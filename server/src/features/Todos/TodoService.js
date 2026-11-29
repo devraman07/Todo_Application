@@ -5,7 +5,9 @@ import { tasks } from "../../schemas/index.js";
 
 export const todoService = {
   async createTodo(userId, todoData) {
-    const todo = await todoRepository.create({ ...todoData, createdBy: userId });
+    // Pass userId explicitly into the insert object
+    // listId will be resolved by the repository (default to Inbox if omitted, validate ownership if provided)
+    const todo = await todoRepository.create({ ...todoData, userId });
     return todo;
   },
 

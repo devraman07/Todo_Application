@@ -1,10 +1,35 @@
 import { db } from "../../db/index.js";
-import { tasks } from "../../schemas/index.js";
-import { eq, isNull, gte, lt, gt, desc, asc, sql } from "drizzle-orm";
+import { tasks, lists } from "../../schemas/index.js";
+import { and, eq, isNull } from "drizzle-orm";
 
 export const todoRepository = {
   async create(todoData) {
-    const [todo] = await db.insert(tasks).values(todoData).returning();
+    // Resolve listId: if omitted, default to user's Inbox; if provided, validate ownership
+    const { userId, listId, ...rest } = todoData;
+
+    let resolvedListId = listId;
+    if (!resolvedListId) {
+      // Default to Inbox - find the user's Inbox list
+      const [inboxList] = await db.select().from(lists).where(and(eq(lists.userId, userId), isNull(lists.isInbox)));
+      if (!inboxList) {
+        const error = new Error("Inbox list not found for user");
+        error.status = 404;
+        error.code = "NOT_FOUND";
+        throw error;
+      }
+      resolvedListId = inboxList.id;
+    } else {
+      // Validate that the provided listId belongs to the user
+      const [list] = await db.select().from(lists).where(and(eq(lists.id, resolvedListId), eq(lists.userId, userId)));
+      if (!list) {
+        const error = new Error("List not found or does not belong to user");
+        error.status = 404;
+        error.code = "NOT_FOUND";
+        throw error;
+      }
+    }
+
+    const [todo] = await db.insert(tasks).values({ ...rest, userId, listId: resolvedListId }).returning();
     return todo;
   },
 

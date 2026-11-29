@@ -18,7 +18,8 @@ export const authMiddleware = (req, res, next) => {
   const token = authHeader.split(" ")[1];
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET || "secret");
-    req.user = decoded;
+    // Map JWT 'sub' to 'userId' for consistency with the rest of the codebase
+    req.user = { ...decoded, userId: decoded.sub };
     next();
   } catch (error) {
     return res.status(401).json(
