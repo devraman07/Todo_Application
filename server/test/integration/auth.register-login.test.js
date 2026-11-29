@@ -1,5 +1,5 @@
+import bcrypt from "bcryptjs";
 import { describe, it, beforeEach, afterEach, expect, beforeAll } from "vitest";
-import { closeTo, matchCloseTo } from "vitest/expect";
 import request from "supertest";
 import { db } from "../fixtures/seed.js";
 import { seedFixtures } from "../fixtures/seed.js";
@@ -329,7 +329,7 @@ describe("POST /v1/auth/login", () => {
     await db.users.insert({
       id: crypto.randomUUID(),
       email: "pending@example.com",
-      passwordHash: await Bun.password.hash("test-pw", { cost: 4 }),
+      passwordHash: await bcrypt.hash("test-pw", 12),
       displayName: "Pending",
       deletedAt: new Date("2026-12-01"), // Set deletion scheduled
     });

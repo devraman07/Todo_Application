@@ -72,7 +72,7 @@ export const userController = {
       // Set refresh cookie per contract
       const cookieOptions = {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: true, // Contract requires Secure always
         sameSite: "strict",
         path: "/v1/auth",
         maxAge: 2592000, // 30 days
@@ -89,11 +89,6 @@ export const userController = {
       };
 
       return res.status(201).json({
-        error: {
-          code: "SUCCESS",
-          message: "User registered successfully",
-          requestId: req.requestId,
-        },
         user: userResponse,
         accessToken: user.accessToken,
         expiresIn: 900,
@@ -125,7 +120,7 @@ export const userController = {
       // Set refresh cookie per contract
       const cookieOptions = {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: true, // Contract requires Secure always
         sameSite: "strict",
         path: "/v1/auth",
         maxAge: 2592000, // 30 days
@@ -143,11 +138,6 @@ export const userController = {
       };
 
       return res.status(200).json({
-        error: {
-          code: "SUCCESS",
-          message: "Login successful",
-          requestId: req.requestId,
-        },
         user: userWithoutPassword,
         accessToken,
         expiresIn: 900,
@@ -215,18 +205,12 @@ export const userController = {
       // Clear refresh cookie per contract
       res.clearCookie("refresh_token", {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: true, // Contract requires Secure always
         sameSite: "strict",
         path: "/v1/auth",
       });
 
-      return res.status(200).json({
-        error: {
-          code: "SUCCESS",
-          message: "Logged out successfully",
-          requestId: req.requestId,
-        },
-      });
+      return res.status(204).send();
     } catch (error) {
       next(error);
     }
@@ -257,11 +241,6 @@ export const userController = {
       };
 
       return res.status(200).json({
-        error: {
-          code: "SUCCESS",
-          message: "User info retrieved successfully",
-          requestId: req.requestId,
-        },
         user: userResponse,
       });
     } catch (error) {

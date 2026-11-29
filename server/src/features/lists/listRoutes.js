@@ -86,7 +86,7 @@ router.patch("/:listId", async (req, res) => {
 
 router.delete("/:listId", async (req, res) => {
   try {
-    const userId = req.userId;
+    const userId = req.user.userId;
     const listId = req.params.listId;
 
     const result = await listService.deleteList(userId, listId);

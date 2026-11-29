@@ -1,14 +1,49 @@
 import { todoRepository } from "./TodoRepository.js";
 import { db } from "../../db/index.js";
-import { eq, isNull, gte, lt, gt, desc, asc, sql } from "drizzle-orm";
+import { eq, isNull, gte, lt, gt, desc, asc, sql, and } from "drizzle-orm";
 import { tasks } from "../../schemas/index.js";
+import { idempotencyRepository } from "./idempotencyRepository.js";
 
 export const todoService = {
-  async createTodo(userId, todoData) {
-    // Pass userId explicitly into the insert object
-    // listId will be resolved by the repository (default to Inbox if omitted, validate ownership if provided)
-    const todo = await todoRepository.create({ ...todoData, userId });
-    return todo;
+  async createTodo(userId, todoData, idempotencyKey) {
+    // If no idempotency key, just create the todo
+    if (!idempotencyKey) {
+      return await todoRepository.create({ ...todoData, userId });
+    }
+
+    // With idempotency key: wrap key reservation, task creation, and response save in a single transaction
+    return await db.transaction(async (tx) => {
+      const { status, record } = await idempotencyRepository.getOrReserveKey(
+        userId,
+        idempotencyKey,
+        "/tasks",
+        "POST",
+        todoData,
+        tx // pass transaction to use the same tx
+      );
+
+      if (status === "CONFLICT") {
+        const error = new Error("Idempotency-Key used with different request body");
+        error.status = 409;
+        throw error;
+      }
+      if (status === "EXISTS") {
+        return JSON.parse(record.responseBody);
+      }
+      if (status === "PROCESSING") {
+        const error = new Error("Request already processing");
+        error.status = 409;
+        throw error;
+      }
+
+      // Create the todo within the same transaction
+      const todo = await todoRepository.create({ ...todoData, userId }, tx);
+
+      // Save response within the same transaction
+      await idempotencyRepository.saveResponse(userId, idempotencyKey, 201, todo, tx);
+
+      return todo;
+    });
   },
 
   async getTodoById(id, userId) {
@@ -125,7 +160,7 @@ export const todoService = {
 
     // Important: completedAt must NOT be changed by PATCH
     // Only complete/reopen endpoints should change completedAt
-    if (updatedData.completedAt !== undefined) {
+    if (todoData.completedAt !== undefined) {
       // Remove completedAt if it was somehow set
       delete updated.completedAt;
     }

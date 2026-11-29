@@ -4,6 +4,8 @@ import { CODES } from "../../errors/codes.js";
 export const todoController = {
   async createTodo(req, res) {
     const { title, notes, priority, dueDate, listId } = req.body;
+    const { userId } = req.user;
+    const idempotencyKey = req.idempotencyKey;
 
     if (!title) {
       const error = new Error("Title is required");
@@ -11,14 +13,15 @@ export const todoController = {
       error.code = "VALIDATION_FAILED";
       throw error;
     }
-    const todo = await todoService.createTodo(req.user.userId, { title, notes, priority, dueDate, listId });
-    res.status(201).json({ success: true, data: todo });
+
+    const todo = await todoService.createTodo(userId, { title, notes, priority, dueDate, listId }, idempotencyKey);
+    res.status(201).json(todo);
   },
 
   async getTodoById(req, res) {
     const id = req.params.id;
     const todo = await todoService.getTodoById(id, req.user.userId);
-    res.json({ success: true, data: todo });
+    res.json(todo);
   },
 
   async getUserTodos(req, res) {
@@ -33,7 +36,7 @@ export const todoController = {
       limit: limit ? parseInt(limit) : 50,
       cursor,
     });
-    res.json({ success: true, data: todos.data, page: todos.page });
+    res.json({ data: todos.data, page: todos.page });
   },
 
   async updateTodo(req, res) {
@@ -50,24 +53,24 @@ export const todoController = {
     }
 
     const todo = await todoService.updateTodo(id, req.user.userId, { title, notes, priority, dueDate, listId, version });
-    res.json({ success: true, data: todo });
+    res.json(todo);
   },
 
   async deleteTodo(req, res) {
     const id = req.params.id;
     await todoService.deleteTodo(id, req.user.userId);
-    res.status(204).json({ success: true });
+    res.status(204).send();
   },
 
   async completeTodo(req, res) {
     const id = req.params.id;
     const todo = await todoService.completeTodo(id, req.user.userId);
-    res.json({ success: true, data: todo });
+    res.json(todo);
   },
 
   async reopenTodo(req, res) {
     const id = req.params.id;
     const todo = await todoService.reopenTodo(id, req.user.userId);
-    res.json({ success: true, data: todo });
+    res.json(todo);
   },
 };

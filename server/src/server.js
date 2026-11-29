@@ -19,6 +19,22 @@ app.get("/", (req, res) => {
   res.send("Todo API Running");
 });
 
+// Health check endpoints per backend API contract
+app.get("/health/live", (req, res) => {
+  res.status(200).json({ status: "live" });
+});
+
+app.get("/health/ready", async (req, res, next) => {
+  try {
+    const { db } = await import("./db/index.js");
+    const { sql } = await import("drizzle-orm");
+    await db.execute(sql`SELECT 1`);
+    res.status(200).json({ status: "ready" });
+  } catch (error) {
+    res.status(503).json({ status: "unhealthy", error: error.message });
+  }
+});
+
 app.use("/v1/auth", userRoutes);
 app.use("/v1/tasks", todoRoutes);
 app.use("/v1/lists", listRoutes);
@@ -30,6 +46,10 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+if (process.env.NODE_ENV !== "test") {
+  app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+  });
+}
+
+export default app;

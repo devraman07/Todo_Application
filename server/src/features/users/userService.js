@@ -7,8 +7,11 @@ import { CODES } from "../../errors/codes.js";
 export const userService = {
   // Register
   async register(email, password, displayName) {
+    // Normalize email
+    const normalizedEmail = email.trim().toLowerCase();
+
     // Check existing user
-    const existingUser = await userRepository.findByEmail(email);
+    const existingUser = await userRepository.findByEmail(normalizedEmail);
 
     if (existingUser) {
       const error = new Error("Unable to create account with these details.");
@@ -20,9 +23,9 @@ export const userService = {
     // Hash password with bcrypt cost 12 (or lower in test environment)
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // Create user
-    const user = await userRepository.create({
-      email,
+    // Create user and Inbox in a single transaction
+    const { user } = await userRepository.createUserWithInbox({
+      email: normalizedEmail,
       passwordHash,
       displayName,
     });
@@ -61,9 +64,14 @@ export const userService = {
 
   // Login
   async login(email, password) {
-    const user = await userRepository.findByEmail(email);
+    // Normalize email
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const user = await userRepository.findByEmail(normalizedEmail);
 
     if (!user) {
+      // Timing-safe: run bcrypt on a dummy hash for unknown emails
+      await bcrypt.compare(password, "$2b$12$dummyhashdummyhashdummyhashdummyhash");
       const error = new Error("Invalid email or password.");
       error.status = 401;
       error.code = CODES.UNAUTHENTICATED;

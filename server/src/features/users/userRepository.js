@@ -1,6 +1,6 @@
 import { db } from "../../db/index.js";
 import { users, lists } from "../../schemas/index.js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
 export const userRepository = {
@@ -21,10 +21,12 @@ export const userRepository = {
   },
 
   async findByEmail(email) {
+    // Normalize email to lowercase for case-insensitive lookup
+    const normalizedEmail = email.trim().toLowerCase();
     const [user] = await db
       .select()
       .from(users)
-      .where(eq(users.email, email))
+      .where(sql`lower(${users.email}) = ${normalizedEmail}`)
       .limit(1);
 
     return user || null;
@@ -74,5 +76,28 @@ export const userRepository = {
       .returning();
 
     return list;
+  },
+
+  // Create user and Inbox in a single transaction
+  async createUserWithInbox(userData) {
+    return await db.transaction(async (tx) => {
+      const [user] = await tx
+        .insert(users)
+        .values(userData)
+        .returning();
+
+      const [list] = await tx
+        .insert(lists)
+        .values({
+          id: uuidv4(),
+          userId: user.id,
+          name: "Inbox",
+          isInbox: true,
+          position: 0,
+        })
+        .returning();
+
+      return { user, inbox: list };
+    });
   },
 };

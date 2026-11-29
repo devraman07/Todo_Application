@@ -5,6 +5,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 import { sql } from "drizzle-orm";
@@ -38,5 +39,8 @@ export const users = pgTable(
 
     ...timestamps,
   },
-  (t) => [unique("users_email_key").on(t.email)]
+  (t) => [
+    unique("users_email_key").on(t.email),
+    uniqueIndex("users_email_lower_idx").on(sql`lower(${t.email})`),
+  ]
 );
