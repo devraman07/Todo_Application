@@ -14,7 +14,6 @@ It builds on `API_CONTRACT.md` and does not repeat every field. Where the two do
 - [Error Handling](#error-handling)
 - [Query Keys](#query-keys)
 - [Auth Calls](#auth-calls)
-- [List Calls](#list-calls)
 - [Task Calls](#task-calls)
 - [Account Calls](#account-calls)
 - [Caching and Invalidation Rules](#caching-and-invalidation-rules)
@@ -34,7 +33,6 @@ apps/web/src/
 │   └── query-keys.js        # all TanStack Query keys in one place
 ├── features/
 │   ├── auth/api.js          # auth request functions
-│   ├── lists/api.js         # list request functions
 │   ├── tasks/api.js         # task request functions
 │   └── account/api.js       # export and delete account
 ```
@@ -128,9 +126,9 @@ Network failures (offline, DNS, CORS) throw `ApiError` with `code: 'NETWORK_ERRO
 | `VALIDATION_FAILED` | 400 | Map each `details[].field` to the form field's error. Show the summary message at the top of the form. |
 | `INVALID_JSON` | 400 | Generic error toast. This indicates a client bug; report to Sentry. |
 | `UNAUTHENTICATED` | 401 | Handled by the refresh-and-retry logic. If refresh fails, clear state and redirect to `/login` with `?reason=expired`. Login errors show the message inline. |
-| `FORBIDDEN` | 403 | Toast with the message. For Inbox actions, the UI should already hide the control; this is a fallback. |
-| `NOT_FOUND` | 404 | For detail pages, show the not-found view. For mutations, toast and invalidate the affected list. |
-| `CONFLICT` | 409 | Task update: show the "changed elsewhere" dialog with a Reload button. List name: inline error on the name field. Register: "Unable to create account with these details." |
+| `FORBIDDEN` | 403 | Toast with the message. |
+| `NOT_FOUND` | 404 | For detail pages, show the not-found view. For mutations, toast and invalidate the affected tasks. |
+| `CONFLICT` | 409 | Task update: show the "changed elsewhere" dialog with a Reload button. Register: "Unable to create account with these details." |
 | `PAYLOAD_TOO_LARGE` | 413 | Should not occur. Toast with a generic message. |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Client bug. Report to Sentry. |
 | `RATE_LIMITED` | 429 | Toast or inline message: "Too many attempts. Try again in N seconds." Use `Retry-After` when present, and disable the submit button until then. |
@@ -160,11 +158,9 @@ export const queryKeys = {
   auth: {
     me: () => ['auth', 'me'],
   },
-  lists: {
-    all: () => ['lists'],
-  },
   tasks: {
     all: () => ['tasks'],
+    summary: () => ['tasks', 'summary'],
     list: (filters) => ['tasks', 'list', filters],       // filters is a normalized object
     detail: (taskId) => ['tasks', 'detail', taskId],
     search: (q) => ['tasks', 'list', { q }],
@@ -249,60 +245,6 @@ The password field is cleared after a failed login.
 
 ---
 
-## List Calls
-
-Functions live in `features/lists/api.js`.
-
-### fetchLists
-
-| Item | Value |
-| --- | --- |
-| Function | `fetchLists()` |
-| Endpoint | `GET /v1/lists` |
-| Auth | Bearer |
-| Query key | `queryKeys.lists.all()` |
-| Sends | Nothing |
-| Returns | `{ data: List[] }` |
-| Used by | Sidebar, list picker in the task form, list page header |
-| Stale time | 30 seconds |
-
-### createList
-
-| Item | Value |
-| --- | --- |
-| Function | `createList({ name })` |
-| Endpoint | `POST /v1/lists` |
-| Sends | `name` (trimmed, 1 to 100 characters) |
-| Returns | `List` |
-| Invalidates | `queryKeys.lists.all()` |
-| Errors shown | `VALIDATION_FAILED` (name field), `CONFLICT` ("A list with this name already exists.") |
-
-### updateList
-
-| Item | Value |
-| --- | --- |
-| Function | `updateList(listId, { name?, position? })` |
-| Endpoint | `PATCH /v1/lists/:listId` |
-| Sends | Path: `listId`. Body: `name` and/or `position`, only fields that changed. |
-| Returns | `List` |
-| Invalidates | `queryKeys.lists.all()` |
-| Errors shown | `CONFLICT` (name field), `FORBIDDEN` (Inbox, should be hidden), `NOT_FOUND` (remove list from cache) |
-
-Reordering sends one request per moved list, using the new `position` of the moved list. The UI disables reorder controls while a reorder request is in flight.
-
-### deleteList
-
-| Item | Value |
-| --- | --- |
-| Function | `deleteList(listId)` |
-| Endpoint | `DELETE /v1/lists/:listId` |
-| Sends | Path: `listId` |
-| Returns | `{ deleted: true, movedTaskCount: number }` |
-| Invalidates | `queryKeys.lists.all()` and `queryKeys.tasks.all()` |
-| UI | Confirmation dialog shows the open-task count before the call. On success, toast: "List deleted. N tasks moved to Inbox." If the user is viewing this list, redirect to `/inbox`. |
-
----
-
 ## Task Calls
 
 Functions live in `features/tasks/api.js`.
@@ -323,7 +265,7 @@ Functions live in `features/tasks/api.js`.
 
 | Parameter | Type | Sent when |
 | --- | --- | --- |
-| `listId` | UUID | On a list page or Inbox page |
+| `category` | `work` · `personal` · `shopping` · `health` · `errands` · `other` | On `/categories/:category` |
 | `status` | `open` · `completed` · `all` | Always. Default `open`. `completed` on `/completed`. |
 | `due` | `today` · `overdue` · `upcoming` · `none` | On `/today`, `/overdue`, `/upcoming` |
 | `date` | `YYYY-MM-DD` | Whenever `due` is sent. The user's local date. |
@@ -351,6 +293,19 @@ Functions live in `features/tasks/api.js`.
 | Used by | Task detail panel when opened directly by URL |
 | Errors | `NOT_FOUND` shows the not-found state in the panel |
 
+### fetchTaskSummary
+
+| Item | Value |
+| --- | --- |
+| Function | `fetchTaskSummary()` |
+| Endpoint | `GET /v1/tasks/summary` |
+| Auth | Bearer |
+| Query key | `queryKeys.tasks.summary()` |
+| Sends | Nothing |
+| Returns | `{ openTotal, categories: { category, openCount, completedCount }[] }` |
+| Used by | Sidebar category counts, shared by every protected page |
+| Stale time | 30 seconds |
+
 ### createTask
 
 | Item | Value |
@@ -358,14 +313,14 @@ Functions live in `features/tasks/api.js`.
 | Function | `createTask(input, { idempotencyKey })` |
 | Endpoint | `POST /v1/tasks` |
 | Headers | `Idempotency-Key: <uuid generated per form submission>` |
-| Sends | `title` (required, trimmed), `notes` (optional, `null` if empty), `priority` (0, 1, or 2), `dueDate` (`YYYY-MM-DD` or `null`), `listId` (UUID; omit to use Inbox) |
+| Sends | `title` (required, trimmed), `notes` (optional, `null` if empty), `priority` (0, 1, or 2), `dueDate` (`YYYY-MM-DD` or `null`), `category` (one of the six values; omit to use `other`) |
 | Returns | `Task` |
-| Invalidates | `queryKeys.tasks.all()` and `queryKeys.lists.all()` (counts change) |
-| Errors shown | `VALIDATION_FAILED` (per field), `NOT_FOUND` (list no longer exists; refresh lists) |
+| Invalidates | `queryKeys.tasks.all()` and `queryKeys.tasks.summary()` (counts change) |
+| Errors shown | `VALIDATION_FAILED` (per field) |
 
 **Idempotency key:** generated once when the form opens, not on each click. A retry after a network failure sends the same key and gets the original task back, so no duplicate is created.
 
-**Quick-add:** the quick-add field sends only `title`, plus `listId` when on a list page. Other fields use defaults.
+**Quick-add:** the quick-add field sends only `title`, plus `category` when on a category page. Other fields use defaults.
 
 ### updateTask
 
@@ -375,7 +330,7 @@ Functions live in `features/tasks/api.js`.
 | Endpoint | `PATCH /v1/tasks/:taskId` |
 | Sends | Path: `taskId`. Body: only the changed fields, plus `version` from the last loaded task. |
 | Returns | `Task` (with the new `version`) |
-| Invalidates | `queryKeys.tasks.detail(taskId)`, `queryKeys.tasks.all()`, and `queryKeys.lists.all()` if `listId` changed |
+| Invalidates | `queryKeys.tasks.detail(taskId)` and `queryKeys.tasks.all()` (this also refreshes the summary) |
 | Errors shown | `VALIDATION_FAILED`, `CONFLICT` (show the "changed elsewhere" dialog with Reload), `NOT_FOUND` |
 
 **Version handling:** the frontend always sends the `version` it last received for that task. After a successful update, it replaces the cached task (including the new `version`) so the next edit uses the correct value.
@@ -391,7 +346,7 @@ Functions live in `features/tasks/api.js`.
 | Sends | Path: `taskId`. No body. |
 | Returns | `Task` |
 | Optimistic | Yes (see Optimistic Updates) |
-| Invalidates | `queryKeys.lists.all()` (counts), `queryKeys.tasks.all()` on settle |
+| Invalidates | `queryKeys.tasks.summary()` (counts), `queryKeys.tasks.all()` on settle |
 | Retries | One retry allowed, since the endpoint is idempotent |
 
 ### reopenTask
@@ -415,7 +370,7 @@ Functions live in `features/tasks/api.js`.
 | Sends | Path: `taskId` |
 | Returns | `undefined` (204) |
 | Optimistic | Yes: the row is removed from every cached list, and restored if the request fails |
-| Invalidates | `queryKeys.tasks.all()` and `queryKeys.lists.all()` on settle |
+| Invalidates | `queryKeys.tasks.all()` and `queryKeys.tasks.summary()` on settle |
 
 ---
 
@@ -457,7 +412,7 @@ The confirmation input sends the literal string the user typed. The button stays
 | Data | Stale time | Refetch on window focus | Notes |
 | --- | --- | --- | --- |
 | `auth.me` | 5 min | Yes | Cleared on logout |
-| `lists.all` | 30 s | Yes | Source for sidebar counts |
+| `tasks.summary` | 30 s | Yes | Source for sidebar counts |
 | `tasks.list(*)` | 30 s | Yes | Infinite queries; each filter combination is its own cache entry |
 | `tasks.detail(id)` | 30 s | No | Updated directly after edits |
 
@@ -465,15 +420,12 @@ The confirmation input sends the literal string the user typed. The button stays
 
 | Action | Invalidate |
 | --- | --- |
-| Create list, rename list, reorder list | `lists.all` |
-| Delete list | `lists.all`, `tasks.all` |
-| Create task | `tasks.all`, `lists.all` |
-| Update task (not list) | `tasks.detail(id)`, `tasks.all` |
-| Update task (list changed) | `tasks.detail(id)`, `tasks.all`, `lists.all` |
-| Complete or reopen | `lists.all`, `tasks.all` (on settle) |
-| Delete task | `tasks.all`, `lists.all` |
+| Create task | `tasks.all`, `tasks.summary` |
+| Update task | `tasks.detail(id)`, `tasks.all` |
+| Complete or reopen | `tasks.summary`, `tasks.all` (on settle) |
+| Delete task | `tasks.all`, `tasks.summary` |
 
-Invalidate the smallest set that is correct. For example, a rename does not touch task queries, because task responses don't contain list names. In smart views the list name is shown, so the frontend includes `listName` from the `lists.all` cache when rendering, not from the task response.
+Invalidate the smallest set that is correct. Task responses include `category`, so smart views and category pages show it directly, with no join against another cache. The `tasks.summary` key sits under `tasks`, so `tasks.all()` also refreshes the sidebar counts.
 
 ---
 
@@ -486,13 +438,13 @@ Used for complete, reopen, and delete, where the UI should respond immediately. 
 1. `onMutate`: cancel in-flight queries for `tasks.all`. Snapshot every cached task list. Set `completedAt` on the task in each cache (now or `null`).
 2. `onError`: restore the snapshots. Show a toast: "Couldn't update task. Please try again."
 3. `onSuccess`: replace the task in each cache with the server response. This updates `version` and `completedAt` to the server's values.
-4. `onSettled`: invalidate `lists.all` so sidebar counts refresh.
+4. `onSettled`: invalidate `tasks.summary` so sidebar counts refresh.
 
 **Pattern for delete**
 
 1. `onMutate`: cancel queries, snapshot caches, remove the task from every cached list.
 2. `onError`: restore snapshots. Toast: "Couldn't delete task."
-3. `onSettled`: invalidate `tasks.all` and `lists.all`.
+3. `onSettled`: invalidate `tasks.all` and `tasks.summary`.
 
 **Completion animation:** the row stays visible for 300 ms after completion, then moves to the completed section. If `prefers-reduced-motion` is set, the move is immediate.
 
@@ -505,20 +457,19 @@ Used for complete, reopen, and delete, where the UI should respond immediately. 
 | Register | `/register` | `POST /v1/auth/register` | None (mutation) |
 | Login | `/login` | `POST /v1/auth/login` | None (mutation) |
 | App start (any protected route) | n/a | `POST /v1/auth/refresh`, `GET /v1/auth/me` | `auth.me` |
-| Today | `/today` | `GET /v1/lists`, `GET /v1/tasks?due=today&date=…&status=open` | `lists.all`, `tasks.list({due:'today', …})` |
+| Today | `/today` | `GET /v1/tasks/summary`, `GET /v1/tasks?due=today&date=…&status=open` | `tasks.summary`, `tasks.list({due:'today', …})` |
 | Upcoming | `/upcoming` | `GET /v1/tasks?due=upcoming&date=…&status=open` | `tasks.list({due:'upcoming', …})` |
 | Overdue | `/overdue` | `GET /v1/tasks?due=overdue&date=…&status=open` | `tasks.list({due:'overdue', …})` |
-| Inbox | `/inbox` | `GET /v1/lists`, `GET /v1/tasks?listId=<inbox>&status=open` | `lists.all`, `tasks.list({listId})` |
-| List | `/lists/:listId` | `GET /v1/lists`, `GET /v1/tasks?listId=…` | Same as Inbox |
+| Category | `/categories/:category` | `GET /v1/tasks/summary`, `GET /v1/tasks?category=…&status=open` | `tasks.summary`, `tasks.list({category})` |
 | Completed | `/completed` | `GET /v1/tasks?status=completed` | `tasks.list({status:'completed'})` |
 | Search | `/search?q=` | `GET /v1/tasks?q=…&status=all` | `tasks.list({q})` |
 | Settings | `/settings` | `GET /v1/auth/me`, `GET /v1/account/export`, `DELETE /v1/account` | `auth.me` |
-| Sidebar (every protected page) | n/a | `GET /v1/lists` | `lists.all` |
+| Sidebar (every protected page) | n/a | `GET /v1/tasks/summary` | `tasks.summary` |
 
 **Notes**
 
-- `GET /v1/lists` runs once and is shared by every page. The sidebar, list picker, and count badges all read the same cache entry.
-- To render the list name in smart views, the frontend joins `tasks` with `lists.all` by `listId`. A missing list (for example, after deletion, before refetch) shows "Unknown list" and triggers a refetch.
+- `GET /v1/tasks/summary` runs once and is shared by every page. The sidebar and count badges read the same cache entry. The category picker in the task form uses the fixed list of six values and makes no request.
+- Each task includes its `category`, so smart views show the category name directly. No join is needed.
 - Search uses `status=all` so completed matches appear too. The UI labels them.
 
 ---
@@ -529,10 +480,10 @@ These Zod schemas live in `packages/shared/src/schemas`. The frontend uses them 
 
 | Schema | Used for | Key rules |
 | --- | --- | --- |
+| `categorySchema` | Task form, task queries, sidebar | Exactly one of `work`, `personal`, `shopping`, `health`, `errands`, `other` |
 | `registerSchema` | Register form | Email format; password 12 to 72 bytes; optional display name 1 to 100 |
 | `loginSchema` | Login form | Email format; password non-empty, up to 72 bytes |
-| `listNameSchema` | Create and rename list | Trimmed; 1 to 100 characters |
-| `taskCreateSchema` | Create task | Title 1 to 255; notes up to 5000 or null; priority 0 to 2; date format or null; optional UUID list |
+| `taskCreateSchema` | Create task | Title 1 to 255; notes up to 5000 or null; priority 0 to 2; date format or null; optional category from the six values |
 | `taskUpdateSchema` | Edit task | Same fields, all optional; optional `version`; at least one field |
 | `taskQuerySchema` | Building task query strings | Enum and date rules from the API contract |
 | `deleteAccountSchema` | Delete account form | Password non-empty; confirmation exactly `DELETE` |

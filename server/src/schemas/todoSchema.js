@@ -7,14 +7,11 @@ import {
   integer,
   smallint,
   date,
-  foreignKey,
   index,
   check,
 } from "drizzle-orm/pg-core";
-
 import { sql } from "drizzle-orm";
-import { users } from "./userSchema.js";
-import { lists } from "./lists.js";
+import { users, taskCategory } from "./userSchema.js";
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -38,7 +35,7 @@ export const tasks = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
 
-    listId: uuid("list_id").notNull(),
+    category: taskCategory("category").notNull().default("other"),
 
     title: varchar("title", { length: 255 }).notNull(),
 
@@ -57,13 +54,7 @@ export const tasks = pgTable(
     ...timestamps,
   },
   (t) => [
-    foreignKey({
-      name: "tasks_list_owner_fk",
-      columns: [t.listId, t.userId],
-      foreignColumns: [lists.id, lists.userId],
-    }).onDelete("restrict"),
-
-    index("idx_tasks_user_list").on(t.userId, t.listId),
+    index("idx_tasks_user_category").on(t.userId, t.category),
 
     index("idx_tasks_open_due")
       .on(t.userId, t.dueDate)

@@ -12,7 +12,6 @@ This document defines every v1.0 endpoint: its purpose, request and response bod
 - [Error Format](#error-format)
 - [Endpoint Summary](#endpoint-summary)
 - [Auth](#auth)
-- [Lists](#lists)
 - [Tasks](#tasks)
 - [Account](#account)
 - [Health](#health)
@@ -64,9 +63,9 @@ Every error response uses this shape:
 | 400 | `VALIDATION_FAILED` | Body, query, or path parameter fails validation |
 | 400 | `INVALID_JSON` | Body is not valid JSON |
 | 401 | `UNAUTHENTICATED` | Missing, invalid, or expired access token; invalid or revoked refresh token; wrong password on a protected action |
-| 403 | `FORBIDDEN` | Action not allowed for this resource, such as renaming or deleting Inbox |
+| 403 | `FORBIDDEN` | Action not allowed for this resource |
 | 404 | `NOT_FOUND` | Resource does not exist or belongs to another user; unknown route |
-| 409 | `CONFLICT` | Duplicate list name, duplicate email, or task `version` mismatch |
+| 409 | `CONFLICT` | Duplicate email, task `version` mismatch, or idempotency key reused with a different body |
 | 413 | `PAYLOAD_TOO_LARGE` | Body larger than 100 KB |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Missing or wrong `Content-Type` |
 | 429 | `RATE_LIMITED` | Too many requests; includes `Retry-After` header |
@@ -86,11 +85,8 @@ Every error response uses this shape:
 | POST | `/v1/auth/refresh` | Refresh cookie | Rotate tokens and issue a new access token |
 | POST | `/v1/auth/logout` | Refresh cookie (optional) | End the current session |
 | GET | `/v1/auth/me` | Yes | Get the current user |
-| GET | `/v1/lists` | Yes | List all lists with task counts |
-| POST | `/v1/lists` | Yes | Create a list |
-| PATCH | `/v1/lists/:listId` | Yes | Rename or reorder a list |
-| DELETE | `/v1/lists/:listId` | Yes | Delete a list; its tasks move to Inbox |
 | GET | `/v1/tasks` | Yes | Filter, search, sort, and paginate tasks |
+| GET | `/v1/tasks/summary` | Yes | Open and completed counts per category |
 | POST | `/v1/tasks` | Yes | Create a task |
 | GET | `/v1/tasks/:taskId` | Yes | Get one task |
 | PATCH | `/v1/tasks/:taskId` | Yes | Update a task |
@@ -126,7 +122,7 @@ Base path: `/v1/auth`
 
 ### POST /v1/auth/register
 
-Creates an account and its system Inbox list in one transaction. The account is active immediately (no email verification in v1.0).
+Creates an account. The account is active immediately (no email verification in v1.0).
 
 **Auth:** none
 **Rate limit:** 10 requests per hour per IP
@@ -284,161 +280,6 @@ Returns the user for the current access token. Used on app start and to confirm 
 
 ---
 
-## Lists
-
-Base path: `/v1/lists`
-
-### Shared list object
-
-```json
-{
-  "id": "a1b2c3d4-0000-4000-8000-000000000001",
-  "name": "Work",
-  "isInbox": false,
-  "position": 1,
-  "openTaskCount": 12,
-  "completedTaskCount": 4
-}
-```
-
----
-
-### GET /v1/lists
-
-Returns all lists for the user, including Inbox, ordered by `position` then `name`. Lists are not paginated: a user has a small number of them.
-
-**Auth:** Bearer
-
-**Response: 200 OK**
-
-```json
-{
-  "data": [
-    {
-      "id": "a1b2c3d4-0000-4000-8000-000000000000",
-      "name": "Inbox",
-      "isInbox": true,
-      "position": 0,
-      "openTaskCount": 4,
-      "completedTaskCount": 1
-    },
-    {
-      "id": "a1b2c3d4-0000-4000-8000-000000000001",
-      "name": "Work",
-      "isInbox": false,
-      "position": 1,
-      "openTaskCount": 12,
-      "completedTaskCount": 4
-    }
-  ]
-}
-```
-
-**Errors:** `401 UNAUTHENTICATED`.
-
----
-
-### POST /v1/lists
-
-Creates a custom list. Names are unique per user, compared case-insensitively.
-
-**Auth:** Bearer
-
-**Request body**
-
-```json
-{
-  "name": "Home"
-}
-```
-
-| Field | Type | Required | Rules |
-| --- | --- | --- | --- |
-| `name` | string | Yes | Trimmed; 1 to 100 characters; not blank |
-
-**Response: 201 Created**
-
-```json
-{
-  "id": "e5f6a7b8-0000-4000-8000-000000000002",
-  "name": "Home",
-  "isInbox": false,
-  "position": 2,
-  "openTaskCount": 0,
-  "completedTaskCount": 0
-}
-```
-
-**Errors:** `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED`, `409 CONFLICT` with message "A list with this name already exists."
-
----
-
-### PATCH /v1/lists/:listId
-
-Renames a list, changes its position, or both. At least one field is required.
-
-**Auth:** Bearer
-
-**Path parameters:** `listId` (UUID)
-
-**Request body**
-
-```json
-{
-  "name": "Home and Family",
-  "position": 3
-}
-```
-
-| Field | Type | Required | Rules |
-| --- | --- | --- | --- |
-| `name` | string | No | Same rules as create |
-| `position` | integer | No | 0 or greater |
-
-**Response: 200 OK**
-
-```json
-{
-  "id": "e5f6a7b8-0000-4000-8000-000000000002",
-  "name": "Home and Family",
-  "isInbox": false,
-  "position": 3,
-  "openTaskCount": 0,
-  "completedTaskCount": 0
-}
-```
-
-**Errors**
-
-- `400 VALIDATION_FAILED`: no fields sent, or invalid values
-- `401 UNAUTHENTICATED`
-- `403 FORBIDDEN`: list is Inbox (name and position of Inbox can't be changed; `isInbox` lists are protected)
-- `404 NOT_FOUND`: list does not exist or belongs to another user
-- `409 CONFLICT`: duplicate name
-
----
-
-### DELETE /v1/lists/:listId
-
-Deletes a list. Its tasks move to Inbox first. Both happen in one transaction.
-
-**Auth:** Bearer
-
-**Path parameters:** `listId` (UUID)
-
-**Response: 200 OK**
-
-```json
-{
-  "deleted": true,
-  "movedTaskCount": 3
-}
-```
-
-**Errors:** `401 UNAUTHENTICATED`, `403 FORBIDDEN` (Inbox cannot be deleted), `404 NOT_FOUND`.
-
----
-
 ## Tasks
 
 Base path: `/v1/tasks`
@@ -448,7 +289,7 @@ Base path: `/v1/tasks`
 ```json
 {
   "id": "t1000000-0000-4000-8000-000000000001",
-  "listId": "c3d4e5f6-0000-4000-8000-000000000001",
+  "category": "work",
   "title": "Submit quarterly report",
   "notes": "Include the churn chart",
   "priority": 2,
@@ -463,7 +304,7 @@ Base path: `/v1/tasks`
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id` | string (UUID) | |
-| `listId` | string (UUID) | List the task belongs to |
+| `category` | enum | One of `work`, `personal`, `shopping`, `health`, `errands`, or `other`. Always set on every task. |
 | `title` | string | 1 to 255 characters |
 | `notes` | string or null | Up to 5000 characters |
 | `priority` | integer | 0 = low, 1 = medium, 2 = high |
@@ -485,7 +326,7 @@ Returns tasks matching the filters. Results are cursor-paginated.
 
 | Parameter | Type | Default | Rules |
 | --- | --- | --- | --- |
-| `listId` | UUID | none | Limit to one list; must belong to the user |
+| `category` | enum | none | `work`, `personal`, `shopping`, `health`, `errands`, or `other` |
 | `status` | enum | `open` | `open`, `completed`, or `all` |
 | `due` | enum | none | `today`, `overdue`, `upcoming`, or `none`. `today` means due today or earlier and open. Requires `date` for `today`, `overdue`, and `upcoming`. |
 | `date` | string | none | `YYYY-MM-DD`, the user's local date. Required when `due` is `today`, `overdue`, or `upcoming`. |
@@ -495,7 +336,7 @@ Returns tasks matching the filters. Results are cursor-paginated.
 | `limit` | integer | 50 | 1 to 100 |
 | `cursor` | string | none | Opaque value from a previous `page.nextCursor` |
 
-Example: `GET /v1/tasks?listId=c3d4e5f6-0000-4000-8000-000000000001&status=open&sort=dueDate&limit=2`
+Example: `GET /v1/tasks?category=work&status=open&sort=dueDate&limit=2`
 
 **Response: 200 OK**
 
@@ -504,7 +345,7 @@ Example: `GET /v1/tasks?listId=c3d4e5f6-0000-4000-8000-000000000001&status=open&
   "data": [
     {
       "id": "t1000000-0000-4000-8000-000000000001",
-      "listId": "c3d4e5f6-0000-4000-8000-000000000001",
+      "category": "work",
       "title": "Submit quarterly report",
       "notes": "Include the churn chart",
       "priority": 2,
@@ -525,13 +366,39 @@ Example: `GET /v1/tasks?listId=c3d4e5f6-0000-4000-8000-000000000001&status=open&
 
 `nextCursor` is `null` when `hasMore` is `false`. Cursors are opaque; clients must not parse them.
 
-**Errors:** `400 VALIDATION_FAILED` (invalid enum, date format, or missing `date` for a `due` filter; invalid or tampered cursor), `401 UNAUTHENTICATED`, `404 NOT_FOUND` (`listId` not owned by the user).
+**Errors:** `400 VALIDATION_FAILED` (invalid enum, date format, or missing `date` for a `due` filter; invalid or tampered cursor), `401 UNAUTHENTICATED`.
+
+---
+
+### GET /v1/tasks/summary
+
+Returns the open and completed task counts for each category, plus the total number of open tasks. The sidebar uses this for its counts. Every category is always included, even when it has no tasks. Not paginated.
+
+**Auth:** Bearer
+
+**Response: 200 OK**
+
+```json
+{
+  "openTotal": 12,
+  "categories": [
+    { "category": "work", "openCount": 5, "completedCount": 2 },
+    { "category": "personal", "openCount": 3, "completedCount": 0 },
+    { "category": "shopping", "openCount": 0, "completedCount": 1 },
+    { "category": "health", "openCount": 2, "completedCount": 0 },
+    { "category": "errands", "openCount": 1, "completedCount": 0 },
+    { "category": "other", "openCount": 1, "completedCount": 0 }
+  ]
+}
+```
+
+**Errors:** `401 UNAUTHENTICATED`.
 
 ---
 
 ### POST /v1/tasks
 
-Creates a task. If `listId` is omitted, the task goes to Inbox.
+Creates a task. If `category` is omitted, the task is `other`.
 
 **Auth:** Bearer
 **Headers (optional):** `Idempotency-Key: <string up to 255 characters>`
@@ -544,7 +411,7 @@ Creates a task. If `listId` is omitted, the task goes to Inbox.
   "notes": "Milk, eggs, bread",
   "priority": 1,
   "dueDate": "2026-11-28",
-  "listId": "a1b2c3d4-0000-4000-8000-000000000000"
+  "category": "work"
 }
 ```
 
@@ -554,14 +421,14 @@ Creates a task. If `listId` is omitted, the task goes to Inbox.
 | `notes` | string | No | Up to 5000 characters; `null` allowed |
 | `priority` | integer | No | 0, 1, or 2; default 1 |
 | `dueDate` | string | No | `YYYY-MM-DD`; `null` allowed |
-| `listId` | UUID | No | Must belong to the user; default Inbox |
+| `category` | enum | No | `work`, `personal`, `shopping`, `health`, `errands`, or `other`; default `other` |
 
 **Response: 201 Created**
 
 ```json
 {
   "id": "t9000000-0000-4000-8000-000000000009",
-  "listId": "a1b2c3d4-0000-4000-8000-000000000000",
+  "category": "work",
   "title": "Buy groceries",
   "notes": "Milk, eggs, bread",
   "priority": 1,
@@ -575,7 +442,7 @@ Creates a task. If `listId` is omitted, the task goes to Inbox.
 
 **Idempotency:** if the same `Idempotency-Key` is sent again by the same user within 24 hours, the server returns the original `201` response (same body) and creates nothing new. The same key with a different request body returns `409 CONFLICT`.
 
-**Errors:** `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED`, `404 NOT_FOUND` (`listId` not owned by the user), `409 CONFLICT` (idempotency key reused with a different body).
+**Errors:** `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED`, `409 CONFLICT` (idempotency key reused with a different body).
 
 ---
 
@@ -609,7 +476,7 @@ Partially updates a task. Only sent fields change. Send `null` to clear `notes` 
 {
   "title": "Buy groceries and snacks",
   "dueDate": null,
-  "listId": "c3d4e5f6-0000-4000-8000-000000000001",
+  "category": "work",
   "version": 1
 }
 ```
@@ -620,7 +487,7 @@ Partially updates a task. Only sent fields change. Send `null` to clear `notes` 
 | `notes` | string or null | No | Up to 5000 characters |
 | `priority` | integer | No | 0, 1, or 2 |
 | `dueDate` | string or null | No | `YYYY-MM-DD` or `null` to clear |
-| `listId` | UUID | No | Must belong to the user |
+| `category` | enum | No | One of the category values |
 | `version` | integer | No | If sent, must match the current version |
 
 At least one field besides `version` is required. Changing `title` or `notes` does not change completion state. Completion is changed only by the complete and reopen endpoints.
@@ -632,7 +499,7 @@ Returns the updated task with `version` incremented by 1.
 ```json
 {
   "id": "t9000000-0000-4000-8000-000000000009",
-  "listId": "c3d4e5f6-0000-4000-8000-000000000001",
+  "category": "work",
   "title": "Buy groceries and snacks",
   "notes": "Milk, eggs, bread",
   "priority": 1,
@@ -648,7 +515,7 @@ Returns the updated task with `version` incremented by 1.
 
 - `400 VALIDATION_FAILED`: no changes sent, or invalid values
 - `401 UNAUTHENTICATED`
-- `404 NOT_FOUND`: task or target list not found for this user
+- `404 NOT_FOUND`: task not found for this user
 - `409 CONFLICT`: `version` does not match. Message: "This task was changed elsewhere. Reload and try again."
 
 ---
@@ -670,7 +537,7 @@ Returns the task. `completedAt` is set and `version` is incremented on the first
 ```json
 {
   "id": "t9000000-0000-4000-8000-000000000009",
-  "listId": "c3d4e5f6-0000-4000-8000-000000000001",
+  "category": "work",
   "title": "Buy groceries and snacks",
   "notes": "Milk, eggs, bread",
   "priority": 1,
@@ -746,19 +613,10 @@ Body:
     "displayName": "Ana",
     "createdAt": "2026-11-01T09:12:00.000Z"
   },
-  "lists": [
-    {
-      "id": "a1b2c3d4-0000-4000-8000-000000000000",
-      "name": "Inbox",
-      "isInbox": true,
-      "position": 0,
-      "createdAt": "2026-11-01T09:12:00.000Z"
-    }
-  ],
   "tasks": [
     {
       "id": "t9000000-0000-4000-8000-000000000009",
-      "listId": "a1b2c3d4-0000-4000-8000-000000000000",
+      "category": "work",
       "title": "Buy groceries",
       "notes": "Milk, eggs, bread",
       "priority": 1,

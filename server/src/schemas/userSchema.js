@@ -6,9 +6,20 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  pgEnum,
 } from "drizzle-orm/pg-core";
 
 import { sql } from "drizzle-orm";
+
+// Task category enum
+export const taskCategory = pgEnum("task_category", [
+  "work",
+  "personal",
+  "shopping",
+  "health",
+  "errands",
+  "other",
+]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true })

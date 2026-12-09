@@ -1,6 +1,7 @@
 # Frontend Safety Protocol Classification
 
 Generated: 2026-11-30
+Revised: 2026-12-09 (lists removed; every task has a category)
 
 This document classifies every frontend change needed as **SAFE** (can be done freely, won't break existing behavior) or **RISKY** (touches auth, tokens, caching, or shared state - requires careful review and testing).
 
@@ -18,12 +19,11 @@ These changes add new files or extend functionality without modifying existing b
 | `src/lib/query-keys.js` | New file - TanStack Query key factory |
 | `src/lib/api-error.js` | New file - ApiError class definition |
 | `src/features/auth/api.js` | New file - auth request functions |
-| `src/features/lists/api.js` | New file - list request functions |
 | `src/features/tasks/api.js` | New file - task request functions |
 | `src/features/account/api.js` | New file - account request functions |
 | `src/features/auth/schemas.js` | New file - Zod validation schemas |
-| `src/features/lists/schemas.js` | New file - Zod validation schemas |
 | `src/features/tasks/schemas.js` | New file - Zod validation schemas |
+| `src/features/tasks/categories.js` | New file - the six category values used by the form, filters, and sidebar |
 | `src/features/account/schemas.js` | New file - Zod validation schemas |
 | `src/components/ui/Toast.jsx` | New file - toast notification component |
 | `src/components/ui/ToastContainer.jsx` | New file - toast container |
@@ -46,8 +46,7 @@ These changes add new files or extend functionality without modifying existing b
 | `src/pages/TodayPage.jsx` | New page - no existing route |
 | `src/pages/UpcomingPage.jsx` | New page - no existing route |
 | `src/pages/OverduePage.jsx` | New page - no existing route |
-| `src/pages/InboxPage.jsx` | New page - no existing route |
-| `src/pages/ListPage.jsx` | New page - no existing route |
+| `src/pages/CategoryPage.jsx` | New page - `/categories/:category`, one page for all six categories |
 | `src/pages/CompletedPage.jsx` | New page - no existing route |
 | `src/pages/SearchPage.jsx` | New page - no existing route |
 | `src/pages/SettingsPage.jsx` | New page - no existing route |
@@ -89,7 +88,7 @@ These changes touch authentication, token storage, global state, or shared behav
 
 | Change | Risk | Mitigation |
 |--------|------|------------|
-| QueryClient creation and provider | Wrong stale times, over-fetching | Match contract exactly: auth.me 5min, lists 30s, tasks 30s |
+| QueryClient creation and provider | Wrong stale times, over-fetching | Match contract exactly: auth.me 5min, tasks.summary 30s, tasks 30s |
 | `onError` global handler (Sentry) | Sending expected errors to Sentry | Filter by code: only INTERNAL_ERROR, UNKNOWN_ERROR, NETWORK_ERROR |
 | Retry policies | Retrying non-idempotent mutations | 0 retries for mutations except register/complete/reopen |
 | Cache invalidation | Over-invalidating (performance) or under-invalidating (stale data) | Follow invalidation matrix exactly, test each mutation |
@@ -135,8 +134,8 @@ These changes touch authentication, token storage, global state, or shared behav
 2. Create `api-client.js`, `query-keys.js`, `api-error.js`
 3. Create `AuthContext`, `useAuth` hook
 4. Set up `QueryClientProvider` in `main.jsx`
-4. Add React Router with routes (all pages as stubs)
-5. Create `Layout`, `Sidebar`, `Header` components
+5. Add React Router with routes (all pages as stubs)
+6. Create `Layout`, `Sidebar`, `Header` components
 
 ### Phase 2: Auth Flow (RISKY - do together)
 1. Implement `features/auth/api.js` with all 5 functions
@@ -146,16 +145,15 @@ These changes touch authentication, token storage, global state, or shared behav
 5. Implement logout with cross-tab broadcast
 6. Test full auth flow against backend
 
-### Phase 3: Lists (SAFE → RISKY)
-1. Implement `features/lists/api.js` + schemas (SAFE)
-2. Build list UI in Sidebar (SAFE)
-3. Implement create/rename/reorder/delete with invalidation (RISKY - cache invalidation)
+### Phase 3: Tasks API and Categories (SAFE)
+1. Implement `features/tasks/api.js` (including `fetchTaskSummary`) and `features/tasks/schemas.js` (SAFE)
+2. Implement `features/tasks/categories.js` and the category route `/categories/:category` (SAFE)
+3. Build sidebar category section with open counts from `fetchTaskSummary` (SAFE)
 
-### Phase 4: Tasks (SAFE → RISKY)
-1. Implement `features/tasks/api.js` + schemas (SAFE)
-2. Build task list with infinite scroll (SAFE)
-3. Implement create task with idempotency key (RISKY - header)
-4. Implement update with version handling (RISKY - 409 dialog)
+### Phase 4: Task UI (SAFE → RISKY)
+1. Build task list with infinite scroll and category display (SAFE)
+2. Implement create task with category selector and idempotency key (RISKY - header)
+3. Implement update with category change and version handling (RISKY - 409 dialog, summary invalidation)
 5. Implement complete/reopen/delete with optimistic updates (RED - highest risk)
 
 ### Phase 5: Account (SAFE)
@@ -179,6 +177,6 @@ Before marking any RISKY item complete, verify:
 - [ ] **Optimistic**: Complete task → immediate UI update → server confirms → version updated; network failure → rollback
 - [ ] **Version conflict**: Two tabs edit same task → second gets "changed elsewhere" dialog
 - [ ] **Idempotency**: Double-click create → one task created
-- [ ] **Invalidation**: Create task → lists.all refetches (counts update); delete list → tasks.all refetches
+- [ ] **Invalidation**: Create task → tasks.summary refetches (sidebar counts update); change a task's category → old and new category counts both update
 - [ ] **Cross-tab**: Logout in tab A → tab B redirects to login
 - [ ] **Offline**: NETWORK_ERROR shows offline banner; mutations not retried

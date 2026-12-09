@@ -1,36 +1,18 @@
 import { db } from "../../db/index.js";
-import { tasks, lists } from "../../schemas/index.js";
-import { and, eq, isNull } from "drizzle-orm";
+import { tasks } from "../../schemas/index.js";
+import { eq, isNull } from "drizzle-orm";
 
 export const todoRepository = {
-  async create(todoData, tx) {
+  async create({ userId, category, title, notes, priority, dueDate }, tx) {
     const dbClient = tx || db;
-    // Resolve listId: if omitted, default to user's Inbox; if provided, validate ownership
-    const { userId, listId, ...rest } = todoData;
-
-    let resolvedListId = listId;
-    if (!resolvedListId) {
-      // Default to Inbox - find the user's Inbox list
-      const [inboxList] = await dbClient.select().from(lists).where(and(eq(lists.userId, userId), isNull(lists.isInbox)));
-      if (!inboxList) {
-        const error = new Error("Inbox list not found for user");
-        error.status = 404;
-        error.code = "NOT_FOUND";
-        throw error;
-      }
-      resolvedListId = inboxList.id;
-    } else {
-      // Validate that the provided listId belongs to the user
-      const [list] = await dbClient.select().from(lists).where(and(eq(lists.id, resolvedListId), eq(lists.userId, userId)));
-      if (!list) {
-        const error = new Error("List not found or does not belong to user");
-        error.status = 404;
-        error.code = "NOT_FOUND";
-        throw error;
-      }
-    }
-
-    const [todo] = await dbClient.insert(tasks).values({ ...rest, userId, listId: resolvedListId }).returning();
+    const [todo] = await dbClient.insert(tasks).values({
+      userId,
+      category,
+      title,
+      notes,
+      priority,
+      dueDate,
+    }).returning();
     return todo;
   },
 
@@ -43,8 +25,12 @@ export const todoRepository = {
     return todo;
   },
 
-  async findByUserId(userId, { status, due, date, q, sort, order, limit = 50, offset = 0 } = {}) {
+  async findByUserId(userId, { status, due, date, q, sort, order, limit = 50, offset = 0, category } = {}) {
     const conditions = [eq(tasks.userId, userId)];
+
+    if (category) {
+      conditions.push(eq(tasks.category, category));
+    }
 
     // Status filter
     if (status === 'completed') {
@@ -139,7 +125,7 @@ export const todoRepository = {
 
     // Important: completedAt must NOT be changed by PATCH through the repository
     // The service layer handles this - but we ensure only proper fields are updated
-    const allowedFields = ['title', 'notes', 'priority', 'dueDate', 'listId'];
+    const allowedFields = ['title', 'notes', 'priority', 'dueDate'];
     const filteredUpdate = {};
     for (const key of Object.keys(updateData)) {
       if (allowedFields.includes(key)) {

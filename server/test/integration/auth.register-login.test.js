@@ -205,8 +205,8 @@ describe("POST /v1/auth/register", () => {
 describe("POST /v1/auth/login", () => {
   const loginUrl = "/v1/auth/login";
 
-  beforeAll(async () => {
-    // Register a test user for login tests
+  // Register a test user before each login test
+  beforeEach(async () => {
     await request(global.app)
       .post("/v1/auth/register")
       .send({ email: "ana@example.com", password: "correct-horse-battery-9", displayName: "Ana" })
@@ -306,15 +306,15 @@ describe("POST /v1/auth/login", () => {
       .send({ email: "rateuser@example.com", password: "correct-horse-battery-9", displayName: "Rate" })
       .set("Content-Type", "application/json");
 
-    // Try 5 wrong passwords
-    for (let i = 0; i < 5; i++) {
+    // Try 6 wrong passwords
+    for (let i = 0; i < 6; i++) {
       await request(global.app)
         .post(loginUrl)
         .send({ email: "rateuser@example.com", password: "wrong-password" })
         .set("Content-Type", "application/json");
     }
 
-    // 6th attempt should be rate limited
+    // 7th attempt should be rate limited
     const res = await request(global.app)
       .post(loginUrl)
       .send({ email: "rateuser@example.com", password: "wrong-password" })

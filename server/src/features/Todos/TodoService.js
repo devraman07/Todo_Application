@@ -5,10 +5,10 @@ import { tasks } from "../../schemas/index.js";
 import { idempotencyRepository } from "./idempotencyRepository.js";
 
 export const todoService = {
-  async createTodo(userId, todoData, idempotencyKey) {
+  async createTodo(userId, { category, title, notes, priority, dueDate }, idempotencyKey) {
     // If no idempotency key, just create the todo
     if (!idempotencyKey) {
-      return await todoRepository.create({ ...todoData, userId });
+      return await todoRepository.create({ userId, category, title, notes, priority, dueDate });
     }
 
     // With idempotency key: wrap key reservation, task creation, and response save in a single transaction
@@ -18,7 +18,7 @@ export const todoService = {
         idempotencyKey,
         "/tasks",
         "POST",
-        todoData,
+        { category, title, notes, priority, dueDate },
         tx // pass transaction to use the same tx
       );
 
@@ -37,7 +37,14 @@ export const todoService = {
       }
 
       // Create the todo within the same transaction
-      const todo = await todoRepository.create({ ...todoData, userId }, tx);
+      const todo = await todoRepository.create({
+        userId,
+        category,
+        title,
+        notes,
+        priority,
+        dueDate,
+      }, tx);
 
       // Save response within the same transaction
       await idempotencyRepository.saveResponse(userId, idempotencyKey, 201, todo, tx);
@@ -51,15 +58,19 @@ export const todoService = {
     if (!todo) {
       throw new Error("Todo not found");
     }
-    if (todo.createdBy !== userId) {
+    if (todo.userId !== userId) {
       throw new Error("Unauthorized");
     }
     return todo;
   },
 
   async getUserTodos(userId, filters = {}) {
-    const { status, due, date, q, sort, order, limit, cursor } = filters;
+    const { status, due, date, q, sort, order, limit, cursor, category } = filters;
     const conditions = [eq(tasks.userId, userId)];
+
+    if (category) {
+      conditions.push(eq(tasks.category, category));
+    }
 
     // Status filter
     if (status === 'completed') {
@@ -74,14 +85,29 @@ export const todoService = {
     // Due date filter
     if (due) {
       if (due === 'today') {
-        if (!date) throw new Error('date is required for due=today');
+        if (!date) {
+          const error = new Error('date is required for due=today');
+          error.status = 400;
+          error.code = "VALIDATION_FAILED";
+          throw error;
+        }
         // due today or earlier and open
         conditions.push(gte(tasks.dueDate, date));
       } else if (due === 'overdue') {
-        if (!date) throw new Error('date is required for due=overdue');
+        if (!date) {
+          const error = new Error('date is required for due=overdue');
+          error.status = 400;
+          error.code = "VALIDATION_FAILED";
+          throw error;
+        }
         conditions.push(lt(tasks.dueDate, date));
       } else if (due === 'upcoming') {
-        if (!date) throw new Error('date is required for due=upcoming');
+        if (!date) {
+          const error = new Error('date is required for due=upcoming');
+          error.status = 400;
+          error.code = "VALIDATION_FAILED";
+          throw error;
+        }
         conditions.push(gt(tasks.dueDate, date));
       } else if (due === 'none') {
         conditions.push(isNull(tasks.dueDate));
@@ -128,39 +154,43 @@ export const todoService = {
     return { data: pageData, page: { limit: limit || 50, hasMore, nextCursor } };
   },
 
-  async updateTodo(id, userId, todoData) {
+  async updateTodo(id, userId, { title, notes, priority, dueDate, category, version }) {
     const todo = await todoRepository.findById(id);
     if (!todo) {
       throw new Error("Todo not found");
     }
-    if (todo.createdBy !== userId) {
+    if (todo.userId !== userId) {
       throw new Error("Unauthorized");
     }
 
     // Check if only version is sent (no actual changes)
-    const hasActualChanges = todoData.title !== undefined ||
-                             todoData.notes !== undefined ||
-                             todoData.priority !== undefined ||
-                             todoData.dueDate !== undefined ||
-                             todoData.listId !== undefined;
+    const hasActualChanges = title !== undefined ||
+                             notes !== undefined ||
+                             priority !== undefined ||
+                             dueDate !== undefined ||
+                             category !== undefined;
     if (!hasActualChanges) {
       throw new Error("At least one field to update is required");
     }
 
     // Version check for concurrent updates
-    if (todoData.version !== undefined && todoData.version !== todo.version) {
+    if (version !== undefined && version !== todo.version) {
       throw new Error("This task was changed elsewhere. Reload and try again.");
     }
 
     const [updated] = await todoRepository.update(id, {
-      ...todoData,
+      title,
+      notes,
+      priority,
+      dueDate,
+      category,
       version: todo.version + 1,
       updatedAt: new Date(),
     });
 
     // Important: completedAt must NOT be changed by PATCH
     // Only complete/reopen endpoints should change completedAt
-    if (todoData.completedAt !== undefined) {
+    if (updated.completedAt !== undefined) {
       // Remove completedAt if it was somehow set
       delete updated.completedAt;
     }
@@ -173,7 +203,7 @@ export const todoService = {
     if (!todo) {
       throw new Error("Todo not found");
     }
-    if (todo.createdBy !== userId) {
+    if (todo.userId !== userId) {
       throw new Error("Unauthorized");
     }
     return await todoRepository.delete(id);
@@ -184,7 +214,7 @@ export const todoService = {
     if (!todo) {
       throw new Error("Todo not found");
     }
-    if (todo.createdBy !== userId) {
+    if (todo.userId !== userId) {
       throw new Error("Unauthorized");
     }
 
@@ -208,7 +238,7 @@ export const todoService = {
     if (!todo) {
       throw new Error("Todo not found");
     }
-    if (todo.createdBy !== userId) {
+    if (todo.userId !== userId) {
       throw new Error("Unauthorized");
     }
 

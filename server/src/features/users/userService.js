@@ -1,7 +1,9 @@
 import { userRepository } from "./userRepository.js";
+import { refreshTokensRepository } from "../auth/refreshTokensRepository.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import { v4 as uuidv4 } from "uuid";
 import { CODES } from "../../errors/codes.js";
 
 export const userService = {
@@ -23,8 +25,7 @@ export const userService = {
     // Hash password with bcrypt cost 12 (or lower in test environment)
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // Create user and Inbox in a single transaction
-    const { user } = await userRepository.createUserWithInbox({
+    const user = await userRepository.create({
       email: normalizedEmail,
       passwordHash,
       displayName,
@@ -36,7 +37,7 @@ export const userService = {
         sub: user.id,
         email: user.email,
       },
-      process.env.JWT_SECRET,
+      process.env.JWT_SECRET || "secret",
       {
         expiresIn: "900s",
       }
@@ -46,9 +47,12 @@ export const userService = {
     const refreshToken = crypto.randomBytes(32).toString("hex");
     const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
 
-    // Store refresh token hash in repository
-    await userRepository.update(user.id, {
-      refreshTokenHash,
+    // Store refresh token in refresh_tokens table
+    await refreshTokensRepository.create({
+      userId: user.id,
+      tokenHash: refreshTokenHash,
+      familyId: uuidv4(),
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
     });
 
     return {
@@ -101,7 +105,7 @@ export const userService = {
         sub: user.id,
         email: user.email,
       },
-      process.env.JWT_SECRET,
+      process.env.JWT_SECRET || "secret",
       {
         expiresIn: "900s",
       }
@@ -111,9 +115,12 @@ export const userService = {
     const refreshToken = crypto.randomBytes(32).toString("hex");
     const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
 
-    // Store refresh token hash
-    await userRepository.update(user.id, {
-      refreshTokenHash,
+    // Store refresh token in refresh_tokens table
+    await refreshTokensRepository.create({
+      userId: user.id,
+      tokenHash: refreshTokenHash,
+      familyId: uuidv4(),
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
     });
 
     return {

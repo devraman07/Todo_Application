@@ -3,6 +3,18 @@ import { buildErrorBody } from "../../errors/response.js";
 import { CODES } from "../../errors/codes.js";
 import jwt from "jsonwebtoken";
 
+// Common passwords list for validation (per contract requirement)
+const COMMON_PASSWORDS = new Set([
+  "password", "password123", "password1234", "password12345", "password123456",
+  "123456", "123456789", "12345678", "1234567", "1234567890",
+  "qwerty", "qwerty123", "abc123", "abc123456", "admin", "admin123",
+  "letmein", "welcome", "welcome123", "monkey", "dragon", "master",
+  "hello", "hello123", "sunshine", "princess", "football", "baseball",
+  "superman", "batman", "trustno1", "iloveyou", "starwars", "solo",
+  "passw0rd", "p@ssw0rd", "p@ssword", "password1", "password!",
+  "Password1", "Password123", "Password12345", "Password!", "Password@123",
+]);
+
 export const userController = {
   // Register - POST /v1/auth/register
   async register(req, res, next) {
@@ -67,6 +79,20 @@ export const userController = {
         );
       }
 
+      // Validate common passwords (per contract - reject well-known weak passwords)
+      const lowerPassword = password.toLowerCase();
+      if (COMMON_PASSWORDS.has(lowerPassword)) {
+        return res.status(400).json(
+          buildErrorBody({
+            statusCode: 400,
+            code: CODES.VALIDATION_FAILED,
+            message: "Password is too common. Please choose a stronger password.",
+            requestId: req.requestId,
+            details: [{ field: "password" }]
+          })
+        );
+      }
+
       const user = await userService.register(normalizedEmail, password, trimmedDisplayName);
 
       // Set refresh cookie per contract
@@ -75,7 +101,7 @@ export const userController = {
         secure: true, // Contract requires Secure always
         sameSite: "strict",
         path: "/v1/auth",
-        maxAge: 2592000, // 30 days
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in milliseconds (sets Max-Age=2592000 in seconds)
       };
 
       res.cookie("refresh_token", user.refreshToken, cookieOptions);
@@ -103,19 +129,24 @@ export const userController = {
     try {
       const { email, password } = req.body;
 
+      // Validate required fields - return only the missing field(s)
       if (!email || !password) {
+        const missingFields = [];
+        if (!email) missingFields.push({ field: "email" });
+        if (!password) missingFields.push({ field: "password" });
+
         return res.status(400).json(
           buildErrorBody({
             statusCode: 400,
             code: CODES.VALIDATION_FAILED,
             message: "One or more fields are invalid.",
             requestId: req.requestId,
-            details: [{ field: "email" }, { field: "password" }]
+            details: missingFields
           })
         );
       }
 
-      const { user, accessToken, deletionCancelled } = await userService.login(email, password);
+      const { user, accessToken, refreshToken, deletionCancelled } = await userService.login(email, password);
 
       // Set refresh cookie per contract
       const cookieOptions = {
@@ -123,10 +154,10 @@ export const userController = {
         secure: true, // Contract requires Secure always
         sameSite: "strict",
         path: "/v1/auth",
-        maxAge: 2592000, // 30 days
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in milliseconds (sets Max-Age=2592000 in seconds)
       };
 
-      res.cookie("refresh_token", user.refreshToken, cookieOptions);
+      res.cookie("refresh_token", refreshToken, cookieOptions);
 
       // Build user response (without password hash) - exactly: id, email, displayName, createdAt, deletionScheduledAt
       const userWithoutPassword = {
@@ -151,9 +182,12 @@ export const userController = {
   // Refresh - POST /v1/auth/refresh
   async refresh(req, res, next) {
     try {
-      const user = req.user;
+      // refreshAuthMiddleware sets req.userId, req.familyId, req.refreshTokenId
+      const userId = req.userId;
+      const familyId = req.familyId;
+      const refreshTokenId = req.refreshTokenId;
 
-      if (!user) {
+      if (!userId || !familyId || !refreshTokenId) {
         return res.status(401).json(
           buildErrorBody({
             statusCode: 401,
@@ -163,6 +197,9 @@ export const userController = {
           })
         );
       }
+
+      // Fetch user from DB using userId from refresh token
+      const user = await userService.getUserById(userId);
 
       // Generate new access token (JWT, HS256, 15 minutes)
       const accessToken = jwt.sign(
@@ -176,6 +213,35 @@ export const userController = {
         }
       );
 
+      // Generate new refresh token (opaque, 256-bit)
+      const { refreshTokensRepository } = await import("../auth/refreshTokensRepository.js");
+      const crypto = await import("crypto");
+
+      // Revoke the old refresh token
+      await refreshTokensRepository.revoke(refreshTokenId);
+
+      // Create new refresh token in the same family
+      const newRefreshToken = crypto.randomBytes(32).toString("hex");
+      const newRefreshTokenHash = crypto.createHash("sha256").update(newRefreshToken).digest("hex");
+
+      await refreshTokensRepository.create({
+        userId: user.id,
+        tokenHash: newRefreshTokenHash,
+        familyId: familyId, // Same family for rotation detection
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
+      });
+
+      // Set new refresh cookie per contract
+      const cookieOptions = {
+        httpOnly: true,
+        secure: true, // Contract requires Secure always
+        sameSite: "strict",
+        path: "/v1/auth",
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in milliseconds (sets Max-Age=2592000 in seconds)
+      };
+
+      res.cookie("refresh_token", newRefreshToken, cookieOptions);
+
       const userResponse = {
         id: user.id,
         email: user.email,
@@ -185,11 +251,6 @@ export const userController = {
       };
 
       return res.status(200).json({
-        error: {
-          code: "SUCCESS",
-          message: "Token refreshed successfully",
-          requestId: req.requestId,
-        },
         user: userResponse,
         accessToken,
         expiresIn: 900,
@@ -219,18 +280,8 @@ export const userController = {
   // Me - GET /v1/auth/me
   async me(req, res, next) {
     try {
-      const user = req.user;
-
-      if (!user) {
-        return res.status(401).json(
-          buildErrorBody({
-            statusCode: 401,
-            code: CODES.UNAUTHENTICATED,
-            message: "Unauthenticated",
-            requestId: req.requestId,
-          })
-        );
-      }
+      // Get user from DB using userId in token
+      const user = await userService.getUserById(req.user.userId);
 
       const userResponse = {
         id: user.id,

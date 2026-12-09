@@ -1,5 +1,5 @@
 import { db } from "../../src/db/index.js";
-import { users, lists, tasks, idempotencyKeys, refreshTokens } from "../../src/schemas/index.js";
+import { users, tasks, idempotencyKeys, refreshTokens } from "../../src/schemas/index.js";
 import bcrypt from "bcryptjs";
 
 // Reset and seed the database
@@ -30,41 +30,10 @@ db.resetAndSeed = async () => {
   await db.delete(tasks);
   await db.delete(idempotencyKeys);
   await db.delete(refreshTokens);
-  await db.delete(lists);
   await db.delete(users);
 
-  const passwordHashAna = await bcrypt.hash("correct-horse-battery-9", 12);
-  const passwordHashRate = await bcrypt.hash("correct-horse-battery-9", 12);
-  const passwordHashPending = await bcrypt.hash("test-pw", 12);
-
-  const now = new Date();
-
-  // Insert users
-  const [ana] = await db.insert(users).values({
-    email: "ana@example.com",
-    passwordHash: passwordHashAna,
-    displayName: "Ana",
-  }).returning();
-
-  const [rate] = await db.insert(users).values({
-    email: "rateuser@example.com",
-    passwordHash: passwordHashRate,
-    displayName: "Rate",
-  }).returning();
-
-  // Insert inbox lists
-  await db.insert(lists).values([
-    {
-      userId: ana.id,
-      name: "Inbox",
-      isInbox: true,
-    },
-    {
-      userId: rate.id,
-      name: "Inbox",
-      isInbox: true,
-    },
-  ]);
+  // Don't pre-create users - tests register their own users
+  // Just ensure the database is clean
 };
 
 db.users = {

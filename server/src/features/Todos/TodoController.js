@@ -1,9 +1,9 @@
 import { todoService } from "./TodoService.js";
-import { CODES } from "../../errors/codes.js";
+
 
 export const todoController = {
   async createTodo(req, res) {
-    const { title, notes, priority, dueDate, listId } = req.body;
+    const { title, notes, priority, dueDate, category } = req.body;
     const { userId } = req.user;
     const idempotencyKey = req.idempotencyKey;
 
@@ -14,7 +14,7 @@ export const todoController = {
       throw error;
     }
 
-    const todo = await todoService.createTodo(userId, { title, notes, priority, dueDate, listId }, idempotencyKey);
+    const todo = await todoService.createTodo(userId, { title, notes, priority, dueDate, category }, idempotencyKey);
     res.status(201).json(todo);
   },
 
@@ -25,7 +25,7 @@ export const todoController = {
   },
 
   async getUserTodos(req, res) {
-    const { status, due, date, q, sort, order, limit, cursor } = req.query;
+    const { status, due, date, q, sort, order, limit, cursor, category } = req.query;
     const todos = await todoService.getUserTodos(req.user.userId, {
       status,
       due,
@@ -35,16 +35,17 @@ export const todoController = {
       order,
       limit: limit ? parseInt(limit) : 50,
       cursor,
+      category,
     });
     res.json({ data: todos.data, page: todos.page });
   },
 
   async updateTodo(req, res) {
     const id = req.params.id;
-    const { title, notes, priority, dueDate, listId, version } = req.body;
+    const { title, notes, priority, dueDate, category, version } = req.body;
 
     // Check for empty body or only version sent
-    const hasActualChanges = title !== undefined || notes !== undefined || priority !== undefined || dueDate !== undefined || listId !== undefined;
+    const hasActualChanges = title !== undefined || notes !== undefined || priority !== undefined || dueDate !== undefined || category !== undefined;
     if (!hasActualChanges) {
       const error = new Error("At least one field to update is required");
       error.status = 400;
@@ -52,7 +53,7 @@ export const todoController = {
       throw error;
     }
 
-    const todo = await todoService.updateTodo(id, req.user.userId, { title, notes, priority, dueDate, listId, version });
+    const todo = await todoService.updateTodo(id, req.user.userId, { title, notes, priority, dueDate, category, version });
     res.json(todo);
   },
 

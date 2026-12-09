@@ -1,16 +1,21 @@
 import express from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import userRoutes from "./features/users/userRoutes.js";
 import todoRoutes from "./features/Todos/TodoRoutes.js";
-import listRoutes from "./features/lists/listRoutes.js";
+import accountRoutes from "./features/auth/accountRoutes.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 
 const app = express();
 
-app.use(cors());
+app.use(cors({
+  origin: "http://localhost:5173",
+  credentials: true,
+}));
 app.use(express.json());
+app.use(cookieParser());
 
 // Generate and add X-Request-Id to every response
 app.use(requestIdMiddleware);
@@ -37,7 +42,7 @@ app.get("/health/ready", async (req, res, next) => {
 
 app.use("/v1/auth", userRoutes);
 app.use("/v1/tasks", todoRoutes);
-app.use("/v1/lists", listRoutes);
+app.use("/v1/account", accountRoutes);
 
 // 404 not-found handler — mounted before error handler
 app.use(notFoundHandler);
