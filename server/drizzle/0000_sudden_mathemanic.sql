@@ -4,7 +4,6 @@ CREATE TABLE "users" (
 	"email" text NOT NULL,
 	"password_hash" text NOT NULL,
 	"display_name" varchar(100),
-	"email_verified_at" timestamp with time zone,
 	"deleted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -18,7 +17,7 @@ CREATE TABLE "tasks" (
 	"title" varchar(255) NOT NULL,
 	"notes" text,
 	"priority" smallint DEFAULT 1 NOT NULL,
-	"due_date" date,
+	"due_at" timestamp with time zone,
 	"completed_at" timestamp with time zone,
 	"version" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -64,7 +63,7 @@ ALTER TABLE "refresh_tokens" ADD CONSTRAINT "refresh_tokens_replaced_by_token_id
 ALTER TABLE "idempotency_keys" ADD CONSTRAINT "idempotency_keys_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "users_email_lower_idx" ON "users" USING btree (lower("email"));--> statement-breakpoint
 CREATE INDEX "idx_tasks_user_category" ON "tasks" USING btree ("user_id","category");--> statement-breakpoint
-CREATE INDEX "idx_tasks_open_due" ON "tasks" USING btree ("user_id","due_date") WHERE "tasks"."completed_at" is null;--> statement-breakpoint
+CREATE INDEX "idx_tasks_open_due" ON "tasks" USING btree ("user_id","due_at") WHERE "tasks"."completed_at" is null;--> statement-breakpoint
 CREATE INDEX "idx_tasks_user_completed" ON "tasks" USING btree ("user_id","completed_at");--> statement-breakpoint
 CREATE INDEX "idx_tasks_title_search" ON "tasks" USING gin (to_tsvector('simple', "title"));--> statement-breakpoint
 CREATE INDEX "idx_refresh_user" ON "refresh_tokens" USING btree ("user_id");--> statement-breakpoint

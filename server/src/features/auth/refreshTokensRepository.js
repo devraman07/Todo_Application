@@ -3,8 +3,9 @@ import { refreshTokens } from "../../schemas/index.js";
 import { eq, and, isNull } from "drizzle-orm";
 
 export const refreshTokensRepository = {
-  async create(data) {
-    const [token] = await db.insert(refreshTokens).values(data).returning();
+  async create(data, tx) {
+    const client = tx || db;
+    const [token] = await client.insert(refreshTokens).values(data).returning();
     return token;
   },
 
@@ -20,5 +21,13 @@ export const refreshTokensRepository = {
       .update(refreshTokens)
       .set({ revokedAt: new Date() })
       .where(eq(refreshTokens.id, id));
+  },
+
+  // Revoke all tokens in a family (used on refresh token reuse)
+  async revokeFamily(familyId) {
+    await db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(eq(refreshTokens.familyId, familyId));
   },
 };

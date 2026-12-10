@@ -5,10 +5,10 @@ import { tasks } from "../../schemas/index.js";
 import { idempotencyRepository } from "./idempotencyRepository.js";
 
 export const todoService = {
-  async createTodo(userId, { category, title, notes, priority, dueDate }, idempotencyKey) {
+  async createTodo(userId, { category, title, notes, priority, dueAt }, idempotencyKey) {
     // If no idempotency key, just create the todo
     if (!idempotencyKey) {
-      return await todoRepository.create({ userId, category, title, notes, priority, dueDate });
+      return await todoRepository.create({ userId, category, title, notes, priority, dueAt });
     }
 
     // With idempotency key: wrap key reservation, task creation, and response save in a single transaction
@@ -18,7 +18,7 @@ export const todoService = {
         idempotencyKey,
         "/tasks",
         "POST",
-        { category, title, notes, priority, dueDate },
+        { category, title, notes, priority, dueAt },
         tx // pass transaction to use the same tx
       );
 
@@ -43,7 +43,7 @@ export const todoService = {
         title,
         notes,
         priority,
-        dueDate,
+        dueAt,
       }, tx);
 
       // Save response within the same transaction
@@ -51,6 +51,144 @@ export const todoService = {
 
       return todo;
     });
+  },
+
+  async getDueTasks(userId, { date, q, sort, order, limit, cursor, category } = {}) {
+    const conditions = [eq(tasks.userId, userId), lte(tasks.dueAt, sql`${date}T00:00:00.000Z`)];
+
+    if (category) {
+      conditions.push(eq(tasks.category, category));
+    }
+
+    // Search query
+    if (q) {
+      conditions.push(sql`to_tsvector('simple', ${tasks.title}) @@ plainto_tsquery('simple', ${q})`);
+    }
+
+    // Sort
+    const sortField = sort || 'dueAt';
+    const sortOrder = order === 'desc' ? desc : asc;
+    let orderByExpr;
+    if (sortField === 'dueAt') {
+      orderByExpr = sortOrder(tasks.dueAt.nullsLast());
+    } else if (sortField === 'priority') {
+      orderByExpr = sortOrder(tasks.priority);
+    } else if (sortField === 'createdAt') {
+      orderByExpr = sortOrder(tasks.createdAt);
+    } else {
+      orderByExpr = desc(tasks.dueAt.nullsLast());
+    }
+
+    // Pagination with cursor
+    let query = db.select().from(tasks).where(and(...conditions)).orderBy(orderByExpr);
+
+    if (cursor) {
+      const cursorId = cursor;
+      query = query.where(tasks.id < cursorId);
+    }
+
+    if (limit) {
+      query = query.limit(limit + 1); // Get one extra to determine hasMore
+    }
+
+    const data = await query;
+    const hasMore = data.length > limit;
+    const pageData = hasMore ? data.slice(0, -1) : data;
+    const nextCursor = hasMore ? data[data.length - 1].id : null;
+
+    return { data: pageData, page: { limit: limit || 50, hasMore, nextCursor } };
+  },
+
+  async getUpcomingTasks(userId, { date, q, sort, order, limit, cursor, category } = {}) {
+    const conditions = [eq(tasks.userId, userId), gt(tasks.dueAt, sql`${date}T00:00:00.000Z`)];
+
+    if (category) {
+      conditions.push(eq(tasks.category, category));
+    }
+
+    // Search query
+    if (q) {
+      conditions.push(sql`to_tsvector('simple', ${tasks.title}) @@ plainto_tsquery('simple', ${q})`);
+    }
+
+    // Sort
+    const sortField = sort || 'dueAt';
+    const sortOrder = order === 'desc' ? desc : asc;
+    let orderByExpr;
+    if (sortField === 'dueAt') {
+      orderByExpr = sortOrder(tasks.dueAt.nullsLast());
+    } else if (sortField === 'priority') {
+      orderByExpr = sortOrder(tasks.priority);
+    } else if (sortField === 'createdAt') {
+      orderByExpr = sortOrder(tasks.createdAt);
+    } else {
+      orderByExpr = asc(tasks.dueAt.nullsLast());
+    }
+
+    // Pagination with cursor
+    let query = db.select().from(tasks).where(and(...conditions)).orderBy(orderByExpr);
+
+    if (cursor) {
+      const cursorId = cursor;
+      query = query.where(tasks.id < cursorId);
+    }
+
+    if (limit) {
+      query = query.limit(limit + 1); // Get one extra to determine hasMore
+    }
+
+    const data = await query;
+    const hasMore = data.length > limit;
+    const pageData = hasMore ? data.slice(0, -1) : data;
+    const nextCursor = hasMore ? data[data.length - 1].id : null;
+
+    return { data: pageData, page: { limit: limit || 50, hasMore, nextCursor } };
+  },
+
+  async getCompletedTasks(userId, { q, sort, order, limit, cursor, category } = {}) {
+    const conditions = [eq(tasks.userId, userId), isNull(tasks.completedAt).not()];
+
+    if (category) {
+      conditions.push(eq(tasks.category, category));
+    }
+
+    // Search query
+    if (q) {
+      conditions.push(sql`to_tsvector('simple', ${tasks.title}) @@ plainto_tsquery('simple', ${q})`);
+    }
+
+    // Sort
+    const sortField = sort || 'dueAt';
+    const sortOrder = order === 'desc' ? desc : asc;
+    let orderByExpr;
+    if (sortField === 'dueAt') {
+      orderByExpr = sortOrder(tasks.dueAt.nullsLast());
+    } else if (sortField === 'priority') {
+      orderByExpr = sortOrder(tasks.priority);
+    } else if (sortField === 'createdAt') {
+      orderByExpr = sortOrder(tasks.createdAt);
+    } else {
+      orderByExpr = asc(tasks.dueAt.nullsLast());
+    }
+
+    // Pagination with cursor
+    let query = db.select().from(tasks).where(and(...conditions)).orderBy(orderByExpr);
+
+    if (cursor) {
+      const cursorId = cursor;
+      query = query.where(tasks.id < cursorId);
+    }
+
+    if (limit) {
+      query = query.limit(limit + 1); // Get one extra to determine hasMore
+    }
+
+    const data = await query;
+    const hasMore = data.length > limit;
+    const pageData = hasMore ? data.slice(0, -1) : data;
+    const nextCursor = hasMore ? data[data.length - 1].id : null;
+
+    return { data: pageData, page: { limit: limit || 50, hasMore, nextCursor } };
   },
 
   async getTodoById(id, userId) {
@@ -82,7 +220,7 @@ export const todoService = {
       conditions.push(isNull(tasks.completedAt));
     }
 
-    // Due date filter
+    // Due date filter using dueAt (timestamptz)
     if (due) {
       if (due === 'today') {
         if (!date) {
@@ -91,8 +229,8 @@ export const todoService = {
           error.code = "VALIDATION_FAILED";
           throw error;
         }
-        // due today or earlier and open
-        conditions.push(gte(tasks.dueDate, date));
+        // due today or earlier and open - use server clock date at start of request
+        conditions.push(lte(tasks.dueAt, sql`${date}T00:00:00.000Z`));
       } else if (due === 'overdue') {
         if (!date) {
           const error = new Error('date is required for due=overdue');
@@ -100,7 +238,7 @@ export const todoService = {
           error.code = "VALIDATION_FAILED";
           throw error;
         }
-        conditions.push(lt(tasks.dueDate, date));
+        conditions.push(lt(tasks.dueAt, sql`${date}T00:00:00.000Z`));
       } else if (due === 'upcoming') {
         if (!date) {
           const error = new Error('date is required for due=upcoming');
@@ -108,9 +246,9 @@ export const todoService = {
           error.code = "VALIDATION_FAILED";
           throw error;
         }
-        conditions.push(gt(tasks.dueDate, date));
+        conditions.push(gt(tasks.dueAt, sql`${date}T00:00:00.000Z`));
       } else if (due === 'none') {
-        conditions.push(isNull(tasks.dueDate));
+        conditions.push(isNull(tasks.dueAt));
       }
     }
 
@@ -120,17 +258,17 @@ export const todoService = {
     }
 
     // Sort
-    const sortField = sort || 'dueDate';
+    const sortField = sort || 'dueAt';
     const sortOrder = order === 'desc' ? desc : asc;
     let orderByExpr;
-    if (sortField === 'dueDate') {
-      orderByExpr = sortOrder(tasks.dueDate.nullsLast());
+    if (sortField === 'dueAt') {
+      orderByExpr = sortOrder(tasks.dueAt.nullsLast());
     } else if (sortField === 'priority') {
       orderByExpr = sortOrder(tasks.priority);
     } else if (sortField === 'createdAt') {
       orderByExpr = sortOrder(tasks.createdAt);
     } else {
-      orderByExpr = desc(tasks.dueDate.nullsLast());
+      orderByExpr = desc(tasks.dueAt.nullsLast());
     }
 
     // Pagination with cursor
@@ -154,7 +292,7 @@ export const todoService = {
     return { data: pageData, page: { limit: limit || 50, hasMore, nextCursor } };
   },
 
-  async updateTodo(id, userId, { title, notes, priority, dueDate, category, version }) {
+  async updateTodo(id, userId, { title, notes, priority, dueAt, category, version }) {
     const todo = await todoRepository.findById(id);
     if (!todo) {
       throw new Error("Todo not found");
@@ -167,7 +305,7 @@ export const todoService = {
     const hasActualChanges = title !== undefined ||
                              notes !== undefined ||
                              priority !== undefined ||
-                             dueDate !== undefined ||
+                             dueAt !== undefined ||
                              category !== undefined;
     if (!hasActualChanges) {
       throw new Error("At least one field to update is required");
@@ -182,7 +320,7 @@ export const todoService = {
       title,
       notes,
       priority,
-      dueDate,
+      dueAt,
       category,
       version: todo.version + 1,
       updatedAt: new Date(),

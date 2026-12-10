@@ -1,5 +1,5 @@
 {
-  "id": "ced008fe-7069-4cb0-9581-7f23890d4959",
+  "id": "7680c764-2523-42ba-973c-f3cd091a63da",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -30,12 +30,6 @@
         "display_name": {
           "name": "display_name",
           "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_verified_at": {
-          "name": "email_verified_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -136,9 +130,9 @@
           "notNull": true,
           "default": 1
         },
-        "due_date": {
-          "name": "due_date",
-          "type": "date",
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -202,7 +196,7 @@
               "nulls": "last"
             },
             {
-              "expression": "due_date",
+              "expression": "due_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

@@ -39,7 +39,7 @@ export const accountService = {
         title: task.title,
         notes: task.notes,
         priority: task.priority,
-        dueDate: task.dueDate,
+        dueAt: task.dueAt?.toISOString() || null,
         completedAt: task.completedAt?.toISOString() || null,
         createdAt: task.createdAt.toISOString(),
         updatedAt: task.updatedAt.toISOString(),

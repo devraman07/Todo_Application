@@ -6,10 +6,10 @@
 
 import pino from 'pino'
 
-// Create a pino logger instance
+// Create a pino logger instance with redaction of sensitive fields
 const logger = pino({
   level: 'info',
-  // redact: ['password', 'passwor*', '*token*', '*credential*', 'authorization', 'auth'],
+  redact: ['password', 'passwor*', '*token*', '*credential*', 'authorization', 'auth'],
 })
 
 /**

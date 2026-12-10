@@ -3,7 +3,7 @@ import { todoService } from "./TodoService.js";
 
 export const todoController = {
   async createTodo(req, res) {
-    const { title, notes, priority, dueDate, category } = req.body;
+    const { title, notes, priority, dueAt, category } = req.body;
     const { userId } = req.user;
     const idempotencyKey = req.idempotencyKey;
 
@@ -14,7 +14,7 @@ export const todoController = {
       throw error;
     }
 
-    const todo = await todoService.createTodo(userId, { title, notes, priority, dueDate, category }, idempotencyKey);
+    const todo = await todoService.createTodo(userId, { title, notes, priority, dueAt, category }, idempotencyKey);
     res.status(201).json(todo);
   },
 
@@ -40,12 +40,69 @@ export const todoController = {
     res.json({ data: todos.data, page: todos.page });
   },
 
+  async getDueTasks(req, res) {
+    const { date, q, sort, order, limit, cursor, category } = req.query;
+    if (!date) {
+      return res.status(400).json({
+        error: {
+          code: "VALIDATION_FAILED",
+          message: "date query parameter is required",
+          requestId: req.requestId,
+        }
+      });
+    }
+    const todos = await todoService.getDueTasks(req.user.userId, date, {
+      q,
+      sort,
+      order,
+      limit: limit ? parseInt(limit) : 50,
+      cursor,
+      category,
+    });
+    res.json({ data: todos.data, page: todos.page });
+  },
+
+  async getUpcomingTasks(req, res) {
+    const { date, q, sort, order, limit, cursor, category } = req.query;
+    if (!date) {
+      return res.status(400).json({
+        error: {
+          code: "VALIDATION_FAILED",
+          message: "date query parameter is required",
+          requestId: req.requestId,
+        }
+      });
+    }
+    const todos = await todoService.getUpcomingTasks(req.user.userId, date, {
+      q,
+      sort,
+      order,
+      limit: limit ? parseInt(limit) : 50,
+      cursor,
+      category,
+    });
+    res.json({ data: todos.data, page: todos.page });
+  },
+
+  async getCompletedTasks(req, res) {
+    const { q, sort, order, limit, cursor, category } = req.query;
+    const todos = await todoService.getCompletedTasks(req.user.userId, {
+      q,
+      sort,
+      order,
+      limit: limit ? parseInt(limit) : 50,
+      cursor,
+      category,
+    });
+    res.json({ data: todos.data, page: todos.page });
+  },
+
   async updateTodo(req, res) {
     const id = req.params.id;
-    const { title, notes, priority, dueDate, category, version } = req.body;
+    const { title, notes, priority, dueAt, category, version } = req.body;
 
     // Check for empty body or only version sent
-    const hasActualChanges = title !== undefined || notes !== undefined || priority !== undefined || dueDate !== undefined || category !== undefined;
+    const hasActualChanges = title !== undefined || notes !== undefined || priority !== undefined || dueAt !== undefined || category !== undefined;
     if (!hasActualChanges) {
       const error = new Error("At least one field to update is required");
       error.status = 400;
@@ -53,7 +110,7 @@ export const todoController = {
       throw error;
     }
 
-    const todo = await todoService.updateTodo(id, req.user.userId, { title, notes, priority, dueDate, category, version });
+    const todo = await todoService.updateTodo(id, req.user.userId, { title, notes, priority, dueAt, category, version });
     res.json(todo);
   },
 

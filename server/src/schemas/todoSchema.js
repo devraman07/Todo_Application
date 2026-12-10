@@ -6,12 +6,12 @@ import {
   timestamp,
   integer,
   smallint,
-  date,
   index,
   check,
+  pgEnum,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { users, taskCategory } from "./userSchema.js";
+import { users } from "./userSchema.js";
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -22,6 +22,16 @@ const timestamps = {
     .notNull()
     .default(sql`now()`),
 };
+
+// Task category enum
+export const taskCategory = pgEnum("task_category", [
+  "work",
+  "personal",
+  "shopping",
+  "health",
+  "errands",
+  "other",
+]);
 
 // Tasks table
 export const tasks = pgTable(
@@ -43,11 +53,9 @@ export const tasks = pgTable(
 
     priority: smallint("priority").notNull().default(1),
 
-    dueDate: date("due_date", { mode: "string" }),
+    dueAt: timestamp("due_at", { withTimezone: true }),
 
-    completedAt: timestamp("completed_at", {
-      withTimezone: true,
-    }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
 
     version: integer("version").notNull().default(1),
 
@@ -57,7 +65,7 @@ export const tasks = pgTable(
     index("idx_tasks_user_category").on(t.userId, t.category),
 
     index("idx_tasks_open_due")
-      .on(t.userId, t.dueDate)
+      .on(t.userId, t.dueAt)
       .where(sql`${t.completedAt} is null`),
 
     index("idx_tasks_user_completed").on(t.userId, t.completedAt),
@@ -67,24 +75,12 @@ export const tasks = pgTable(
       sql`to_tsvector('simple', ${t.title})`
     ),
 
-    check(
-      "tasks_title_not_blank",
-      sql`length(trim(${t.title})) > 0`
-    ),
+    check("tasks_title_not_blank", sql`length(trim(${t.title})) > 0`),
 
-    check(
-      "tasks_notes_max",
-      sql`${t.notes} is null or length(${t.notes}) <= 5000`
-    ),
+    check("tasks_notes_max", sql`${t.notes} is null or length(${t.notes}) <= 5000`),
 
-    check(
-      "tasks_priority_range",
-      sql`${t.priority} between 0 and 2`
-    ),
+    check("tasks_priority_range", sql`${t.priority} between 0 and 2`),
 
-    check(
-      "tasks_version_positive",
-      sql`${t.version} >= 1`
-    ),
+    check("tasks_version_positive", sql`${t.version} >= 1`),
   ]
 );

@@ -42,10 +42,6 @@ export const users = pgTable(
 
     displayName: varchar("display_name", { length: 100 }),
 
-    emailVerifiedAt: timestamp("email_verified_at", {
-      withTimezone: true,
-    }),
-
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
 
     ...timestamps,

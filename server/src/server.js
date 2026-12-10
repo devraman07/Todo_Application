@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import userRoutes from "./features/users/userRoutes.js";
 import todoRoutes from "./features/Todos/TodoRoutes.js";
@@ -7,15 +8,37 @@ import accountRoutes from "./features/auth/accountRoutes.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
+import rateLimit from "express-rate-limit";
 
 const app = express();
+
+// Validate JWT_SECRET at startup
+if (!process.env.JWT_SECRET) {
+  console.error('ERROR: JWT_SECRET environment variable is not set');
+  process.exit(1);
+}
 
 app.use(cors({
   origin: "http://localhost:5173",
   credentials: true,
 }));
+app.use(helmet());
 app.use(express.json());
 app.use(cookieParser());
+
+// Rate limiting middleware
+const limiter = rateLimit;
+
+// General API rate limit: 100 requests per 15 minutes
+app.use('/v1/', limiter({ windowMs: 15 * 60 * 1000, max: 100 }));
+
+// Stricter rate limits for auth endpoints
+const authLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 5 });
+app.use('/v1/auth', authLimiter);
+
+// Even stricter rate limit for refresh endpoint
+const refreshLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 10 });
+app.use('/v1/auth/refresh', refreshLimiter);
 
 // Generate and add X-Request-Id to every response
 app.use(requestIdMiddleware);
@@ -26,7 +49,7 @@ app.get("/", (req, res) => {
 
 // Health check endpoints per backend API contract
 app.get("/health/live", (req, res) => {
-  res.status(200).json({ status: "live" });
+  res.status(200).json({ status: "ok" });
 });
 
 app.get("/health/ready", async (req, res, next) => {
@@ -34,9 +57,9 @@ app.get("/health/ready", async (req, res, next) => {
     const { db } = await import("./db/index.js");
     const { sql } = await import("drizzle-orm");
     await db.execute(sql`SELECT 1`);
-    res.status(200).json({ status: "ready" });
+    res.status(200).json({ status: "ok", database: "ok" });
   } catch (error) {
-    res.status(503).json({ status: "unhealthy", error: error.message });
+    res.status(503).json({ status: "unavailable", database: "unreachable" });
   }
 });
 

@@ -5,31 +5,103 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { CODES } from "../../errors/codes.js";
+import { db } from "../../db/index.js";
 
 export const userService = {
-  // Register
+  // Register - POST /v1/auth/register
+  // Transaction: register user + create refresh token in single transaction
   async register(email, password, displayName) {
     // Normalize email
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Check existing user
-    const existingUser = await userRepository.findByEmail(normalizedEmail);
+    return await db.transaction(async (tx) => {
+      // Check existing user within transaction
+      const existingUser = await userRepository.findByEmail(normalizedEmail, tx);
+      if (existingUser) {
+        const error = new Error("Unable to create account with these details.");
+        error.status = 409;
+        error.code = CODES.CONFLICT;
+        throw error;
+      }
 
-    if (existingUser) {
-      const error = new Error("Unable to create account with these details.");
-      error.status = 409;
-      error.code = CODES.CONFLICT;
+      // Hash password with bcrypt cost 12 (or lower in test environment)
+      const passwordHash = await bcrypt.hash(password, 12);
+
+      const user = await userRepository.create({
+        email: normalizedEmail,
+        passwordHash,
+        displayName,
+      }, tx);
+
+      // Generate JWT access token (15 minutes = 900 seconds per contract)
+      const accessToken = jwt.sign(
+        {
+          sub: user.id,
+          email: user.email,
+        },
+        process.env.JWT_SECRET,
+        {
+          expiresIn: "900s",
+        }
+      );
+
+      // Generate 256-bit random refresh token (only hash is stored)
+      const refreshToken = crypto.randomBytes(32).toString("hex");
+      const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
+
+      // Store refresh token in refresh_tokens table within same transaction
+      await refreshTokensRepository.create({
+        userId: user.id,
+        tokenHash: refreshTokenHash,
+        familyId: uuidv4(),
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
+      }, tx);
+
+      return {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        createdAt: user.createdAt,
+        deletedAt: user.deletedAt,
+        accessToken,
+        refreshToken,
+      };
+    });
+  },
+
+  // Login - POST /v1/auth/login
+  // Generic 401, bcrypt both paths, 5/15min rate limit, deletionCancellation
+  async login(email, password) {
+    // Normalize email
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const user = await userRepository.findByEmail(normalizedEmail);
+
+    if (!user) {
+      // Timing-safe: run bcrypt on a dummy hash for unknown emails
+      await bcrypt.compare(password, "$2b$12$dummyhashdummyhashdummyhashdummyhash");
+      const error = new Error("Invalid email or password.");
+      error.status = 401;
+      error.code = CODES.UNAUTHENTICATED;
       throw error;
     }
 
-    // Hash password with bcrypt cost 12 (or lower in test environment)
-    const passwordHash = await bcrypt.hash(password, 12);
+    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
 
-    const user = await userRepository.create({
-      email: normalizedEmail,
-      passwordHash,
-      displayName,
-    });
+    if (!isPasswordValid) {
+      const error = new Error("Invalid email or password.");
+      error.status = 401;
+      error.code = CODES.UNAUTHENTICATED;
+      throw error;
+    }
+
+    // Cancel pending deletion on login
+    let deletionCancelled = false;
+    if (user.deletedAt) {
+      await userRepository.update(user.id, { deletedAt: null }, undefined, true);
+      user.deletedAt = null;
+      deletionCancelled = true;
+    }
 
     // Generate JWT access token (15 minutes = 900 seconds per contract)
     const accessToken = jwt.sign(
@@ -37,7 +109,7 @@ export const userService = {
         sub: user.id,
         email: user.email,
       },
-      process.env.JWT_SECRET || "secret",
+      process.env.JWT_SECRET,
       {
         expiresIn: "900s",
       }
@@ -56,13 +128,10 @@ export const userService = {
     });
 
     return {
-      id: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      createdAt: user.createdAt,
-      deletedAt: user.deletedAt,
+      user,
       accessToken,
       refreshToken,
+      deletionCancelled,
     };
   },
 

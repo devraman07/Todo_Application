@@ -15,6 +15,11 @@ const COMMON_PASSWORDS = new Set([
   "Password1", "Password123", "Password12345", "Password!", "Password@123",
 ]);
 
+// Common passwords list for refresh validation
+const COMMON_REFRESH = new Set([
+  "refresh", "token", "password", "test", "secret",
+]);
+
 export const userController = {
   // Register - POST /v1/auth/register
   async register(req, res, next) {
@@ -101,7 +106,7 @@ export const userController = {
         secure: true, // Contract requires Secure always
         sameSite: "strict",
         path: "/v1/auth",
-        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in milliseconds (sets Max-Age=2592000 in seconds)
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in milliseconds
       };
 
       res.cookie("refresh_token", user.refreshToken, cookieOptions);
@@ -154,7 +159,7 @@ export const userController = {
         secure: true, // Contract requires Secure always
         sameSite: "strict",
         path: "/v1/auth",
-        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in milliseconds (sets Max-Age=2592000 in seconds)
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in milliseconds
       };
 
       res.cookie("refresh_token", refreshToken, cookieOptions);
