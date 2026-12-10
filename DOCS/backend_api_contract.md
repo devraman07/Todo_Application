@@ -1,8 +1,25 @@
 # API Contract: Personal Todo App (v1.0)
 
+**Revised:** 2026-12-11 (summary endpoint removed; due, upcoming and completed endpoints added; `dueDate` replaced by `dueAt`)
+
 Base URL: `https://api.<your-domain>/v1` (operational endpoints live at the root, without `/v1`)
 
-This document defines every v1.0 endpoint: its purpose, request and response bodies, status codes, and errors. It matches `FEATURES.md` and `TECH_STACK.md`. Email-based endpoints (verification and password reset) are intentionally absent.
+This document defines every v1.0 endpoint: its purpose, request and response bodies, status codes, and errors. It is meant to stay in step with `FEATURES.md`, `TECH_STACK.md`, and `database.md`. Where they differ, this document is the source of truth for the API. Email-based endpoints (verification and password reset) are intentionally absent.
+
+---
+
+## Changes in This Revision
+
+The app has not been released, so these changes are made inside `/v1`.
+
+- **Removed** `GET /v1/tasks/summary`. The sidebar no longer shows category counts.
+- **Added** `GET /v1/tasks/due`, `GET /v1/tasks/upcoming`, and `GET /v1/tasks/completed`.
+- **Replaced** the `dueDate` field (a date) with `dueAt` (a UTC timestamp). "Due" and "upcoming" are computed from the server clock, so clients no longer send their local date.
+- **Removed** the `due` and `date` query parameters from `GET /v1/tasks`.
+- **Added** `page.total` to every list response.
+- **Changed** the `status` default on `GET /v1/tasks` from `open` to `all`.
+- **Renamed** `sort=dueDate` to `sort=dueAt`. Tasks with no `dueAt` sort last in both directions.
+- **Clarified** what `deletionScheduledAt` means, how idempotency keys are stored, and how the `Origin` header is matched.
 
 ---
 
@@ -15,6 +32,7 @@ This document defines every v1.0 endpoint: its purpose, request and response bod
 - [Tasks](#tasks)
 - [Account](#account)
 - [Health](#health)
+- [Notes for Implementers](#notes-for-implementers)
 
 ---
 
@@ -24,8 +42,8 @@ This document defines every v1.0 endpoint: its purpose, request and response bod
 | --- | --- |
 | Format | JSON in and out, UTF-8 |
 | Field naming | `camelCase` |
-| Timestamps | ISO 8601 in UTC, for example `2026-11-28T09:30:00.000Z` |
-| Dates | `YYYY-MM-DD` (no time zone), used for `dueDate` |
+| Timestamps | ISO 8601 in UTC with milliseconds, for example `2026-11-28T09:30:00.000Z`. Used for every date and time field, including `dueAt`. |
+| Server clock | "Due" and "upcoming" are computed from the server's UTC clock at request time. Clients never send their local date. |
 | IDs | UUID v4 strings |
 | Authentication | `Authorization: Bearer <accessToken>` on protected endpoints |
 | Refresh token | HttpOnly cookie named `refresh_token`, scoped to `/v1/auth`. Never in a response body. |
@@ -56,20 +74,20 @@ Every error response uses this shape:
 }
 ```
 
-`details` is present only for `VALIDATION_FAILED`. Other errors may omit it.
+`details` is present only for `VALIDATION_FAILED`. Other errors omit it.
 
 | HTTP status | Code | When |
 | --- | --- | --- |
-| 400 | `VALIDATION_FAILED` | Body, query, or path parameter fails validation |
+| 400 | `VALIDATION_FAILED` | Body, query, or path parameter fails validation, including an invalid or mismatched cursor |
 | 400 | `INVALID_JSON` | Body is not valid JSON |
 | 401 | `UNAUTHENTICATED` | Missing, invalid, or expired access token; invalid or revoked refresh token; wrong password on a protected action |
-| 403 | `FORBIDDEN` | Action not allowed for this resource |
+| 403 | `FORBIDDEN` | Action not allowed for this resource, or `Origin` header not allowed |
 | 404 | `NOT_FOUND` | Resource does not exist or belongs to another user; unknown route |
 | 409 | `CONFLICT` | Duplicate email, task `version` mismatch, or idempotency key reused with a different body |
 | 413 | `PAYLOAD_TOO_LARGE` | Body larger than 100 KB |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Missing or wrong `Content-Type` |
 | 429 | `RATE_LIMITED` | Too many requests; includes `Retry-After` header |
-| 500 | `INTERNAL_ERROR` | Unexpected failure; details are logged, never returned |
+| 500 | `INTERNAL_ERROR` | Unexpected failure; details are logged, never returned. No stack traces or internal messages in the response. |
 | 503 | `SERVICE_UNAVAILABLE` | Readiness check failed |
 
 **Login and registration** deliberately return generic messages to prevent account enumeration (see the Auth section).
@@ -85,8 +103,10 @@ Every error response uses this shape:
 | POST | `/v1/auth/refresh` | Refresh cookie | Rotate tokens and issue a new access token |
 | POST | `/v1/auth/logout` | Refresh cookie (optional) | End the current session |
 | GET | `/v1/auth/me` | Yes | Get the current user |
-| GET | `/v1/tasks` | Yes | Filter, search, sort, and paginate tasks |
-| GET | `/v1/tasks/summary` | Yes | Open and completed counts per category |
+| GET | `/v1/tasks` | Yes | List all tasks with filters, search, sort, and pagination |
+| GET | `/v1/tasks/due` | Yes | Open tasks whose due time has passed |
+| GET | `/v1/tasks/upcoming` | Yes | Open tasks due within the next few hours |
+| GET | `/v1/tasks/completed` | Yes | Completed tasks, newest first |
 | POST | `/v1/tasks` | Yes | Create a task |
 | GET | `/v1/tasks/:taskId` | Yes | Get one task |
 | PATCH | `/v1/tasks/:taskId` | Yes | Update a task |
@@ -116,7 +136,7 @@ Base path: `/v1/auth`
 }
 ```
 
-`deletionScheduledAt` is non-null while an account is pending deletion.
+`deletionScheduledAt` is the UTC time when the account will be permanently deleted (the deletion request time plus 14 days). It is `null` when no deletion is pending.
 
 ---
 
@@ -218,13 +238,13 @@ Sets `Set-Cookie: refresh_token=<opaque>; HttpOnly; Secure; SameSite=Strict; Pat
 Issues a new access token and rotates the refresh token. The client calls this on app load and when an API call returns `401`.
 
 **Auth:** refresh cookie
-**Headers:** `Origin` must match the configured frontend origin
+**Headers:** `Origin` must exactly match (scheme, host, and port) one of the frontend origins configured for the environment.
 
 **Request body:** none
 
 **Response: 200 OK**
 
-Sets a new `refresh_token` cookie. The previous token is revoked.
+Sets a new `refresh_token` cookie. The previous token is revoked. Revoking the old token and storing the new one happen in a single database transaction.
 
 ```json
 {
@@ -245,6 +265,7 @@ Sets a new `refresh_token` cookie. The previous token is revoked.
 Revokes the current refresh token family and clears the cookie. Safe to call multiple times.
 
 **Auth:** refresh cookie (optional; no cookie still returns 204)
+**Headers:** `Origin` must be an allowed frontend origin, as for refresh.
 
 **Request body:** none
 
@@ -252,7 +273,7 @@ Revokes the current refresh token family and clears the cookie. Safe to call mul
 
 Sets `Set-Cookie: refresh_token=; Max-Age=0; Path=/v1/auth; HttpOnly; Secure; SameSite=Strict`
 
-**Errors:** `403 FORBIDDEN` if the `Origin` header is not allowed.
+**Errors:** `403 FORBIDDEN` if the `Origin` header is missing or not allowed.
 
 ---
 
@@ -293,7 +314,7 @@ Base path: `/v1/tasks`
   "title": "Submit quarterly report",
   "notes": "Include the churn chart",
   "priority": 2,
-  "dueDate": "2026-12-01",
+  "dueAt": "2026-12-01T17:00:00.000Z",
   "completedAt": null,
   "createdAt": "2026-11-20T10:00:00.000Z",
   "updatedAt": "2026-11-25T08:30:00.000Z",
@@ -308,35 +329,19 @@ Base path: `/v1/tasks`
 | `title` | string | 1 to 255 characters |
 | `notes` | string or null | Up to 5000 characters |
 | `priority` | integer | 0 = low, 1 = medium, 2 = high |
-| `dueDate` | string or null | `YYYY-MM-DD` |
+| `dueAt` | string or null | When the task is due, as a UTC timestamp. `null` when the task has no due time. |
 | `completedAt` | string or null | ISO timestamp when completed; null when open |
 | `createdAt` | string | ISO timestamp |
 | `updatedAt` | string | ISO timestamp |
 | `version` | integer | Starts at 1; increments on every change |
 
+**Writing `dueAt`:** requests accept any ISO 8601 date-time that includes `Z` or a UTC offset, for example `2026-12-01T17:00:00.000Z` or `2026-12-01T22:30:00+05:30`. The server stores UTC and always returns UTC with milliseconds. A date with no time (`2026-12-01`) is rejected with `400 VALIDATION_FAILED`. A time in the past is allowed.
+
 ---
 
-### GET /v1/tasks
+### Shared list behavior
 
-Returns tasks matching the filters. Results are cursor-paginated.
-
-**Auth:** Bearer
-
-**Query parameters**
-
-| Parameter | Type | Default | Rules |
-| --- | --- | --- | --- |
-| `category` | enum | none | `work`, `personal`, `shopping`, `health`, `errands`, or `other` |
-| `status` | enum | `open` | `open`, `completed`, or `all` |
-| `due` | enum | none | `today`, `overdue`, `upcoming`, or `none`. `today` means due today or earlier and open. Requires `date` for `today`, `overdue`, and `upcoming`. |
-| `date` | string | none | `YYYY-MM-DD`, the user's local date. Required when `due` is `today`, `overdue`, or `upcoming`. |
-| `q` | string | none | Title search, 1 to 100 characters |
-| `sort` | enum | `dueDate` | `dueDate`, `priority`, or `createdAt` |
-| `order` | enum | `asc` | `asc` or `desc` |
-| `limit` | integer | 50 | 1 to 100 |
-| `cursor` | string | none | Opaque value from a previous `page.nextCursor` |
-
-Example: `GET /v1/tasks?category=work&status=open&sort=dueDate&limit=2`
+Four endpoints return lists of tasks: `GET /v1/tasks`, `GET /v1/tasks/due`, `GET /v1/tasks/upcoming`, and `GET /v1/tasks/completed`. They share the response shape and rules below.
 
 **Response: 200 OK**
 
@@ -349,7 +354,7 @@ Example: `GET /v1/tasks?category=work&status=open&sort=dueDate&limit=2`
       "title": "Submit quarterly report",
       "notes": "Include the churn chart",
       "priority": 2,
-      "dueDate": "2026-12-01",
+      "dueAt": "2026-12-01T17:00:00.000Z",
       "completedAt": null,
       "createdAt": "2026-11-20T10:00:00.000Z",
       "updatedAt": "2026-11-25T08:30:00.000Z",
@@ -358,41 +363,199 @@ Example: `GET /v1/tasks?category=work&status=open&sort=dueDate&limit=2`
   ],
   "page": {
     "limit": 2,
+    "total": 7,
     "hasMore": true,
     "nextCursor": "eyJkdWUiOiIyMDI2LTEyLTAxIiwiaWQiOiJ0MTAwMDAwMC0wMDAwIn0"
   }
 }
 ```
 
-`nextCursor` is `null` when `hasMore` is `false`. Cursors are opaque; clients must not parse them.
+| Field | Notes |
+| --- | --- |
+| `data` | The tasks on this page, in the endpoint's sort order |
+| `page.limit` | The limit that was applied |
+| `page.total` | How many tasks match the filters across all pages. It ignores `limit` and `cursor`. |
+| `page.hasMore` | `true` when another page exists |
+| `page.nextCursor` | Opaque value for the next page; `null` when `hasMore` is `false` |
 
-**Errors:** `400 VALIDATION_FAILED` (invalid enum, date format, or missing `date` for a `due` filter; invalid or tampered cursor), `401 UNAUTHENTICATED`.
+**Query parameters on all four endpoints**
+
+| Parameter | Type | Default | Rules |
+| --- | --- | --- | --- |
+| `category` | enum | none | `work`, `personal`, `shopping`, `health`, `errands`, or `other` |
+| `limit` | integer | 50 | 1 to 100 |
+| `cursor` | string | none | Opaque value from a previous `page.nextCursor` |
+
+**Cursor rules**
+
+- Cursors are opaque. Clients must not parse them.
+- A cursor works only with the endpoint and sort that produced it. A cursor that is invalid, tampered with, or from a different endpoint or sort returns `400 VALIDATION_FAILED`.
+- Clients must drop the cursor whenever a filter, `sort`, or `order` changes.
+- When two tasks have the same sort value, `id` breaks the tie, in the same direction as the sort.
+
+**Typical dashboard use:** call each list endpoint with `limit=5` and show `page.total` as the count and `data` as the preview.
 
 ---
 
-### GET /v1/tasks/summary
+### GET /v1/tasks
 
-Returns the open and completed task counts for each category, plus the total number of open tasks. The sidebar uses this for its counts. Every category is always included, even when it has no tasks. Not paginated.
+Returns every task for the user, open and completed, unless filtered. This is the "All" view.
 
 **Auth:** Bearer
+
+**Query parameters** (in addition to `category`, `limit`, and `cursor` above)
+
+| Parameter | Type | Default | Rules |
+| --- | --- | --- | --- |
+| `status` | enum | `all` | `all`, `open`, or `completed` |
+| `q` | string | none | Title search, 1 to 100 characters |
+| `sort` | enum | `dueAt` | `dueAt`, `priority`, or `createdAt` |
+| `order` | enum | `asc` | `asc` or `desc` |
+
+When sorting by `dueAt`, tasks with no `dueAt` always come last, in both directions.
+
+Example: `GET /v1/tasks?category=work&status=open&sort=dueAt&limit=2`
+
+**Response: 200 OK**
+
+Returns the list response shown under [Shared list behavior](#shared-list-behavior).
+
+**Errors:** `400 VALIDATION_FAILED` (invalid enum, invalid or mismatched cursor), `401 UNAUTHENTICATED`.
+
+---
+
+### GET /v1/tasks/due
+
+Returns open tasks whose due time has passed: `completedAt` is `null` and `dueAt` is earlier than the server's current time. Tasks with no `dueAt` are never included.
+
+**Auth:** Bearer
+
+**Query parameters:** `category`, `limit`, `cursor`
+
+**Sort:** `dueAt` ascending (most overdue first), then `id`. Not configurable.
+
+Example: `GET /v1/tasks/due?limit=5`
 
 **Response: 200 OK**
 
 ```json
 {
-  "openTotal": 12,
-  "categories": [
-    { "category": "work", "openCount": 5, "completedCount": 2 },
-    { "category": "personal", "openCount": 3, "completedCount": 0 },
-    { "category": "shopping", "openCount": 0, "completedCount": 1 },
-    { "category": "health", "openCount": 2, "completedCount": 0 },
-    { "category": "errands", "openCount": 1, "completedCount": 0 },
-    { "category": "other", "openCount": 1, "completedCount": 0 }
-  ]
+  "data": [
+    {
+      "id": "t2000000-0000-4000-8000-000000000002",
+      "category": "personal",
+      "title": "Renew library card",
+      "notes": null,
+      "priority": 1,
+      "dueAt": "2026-11-27T17:00:00.000Z",
+      "completedAt": null,
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "version": 1
+    }
+  ],
+  "page": {
+    "limit": 5,
+    "total": 1,
+    "hasMore": false,
+    "nextCursor": null
+  }
 }
 ```
 
-**Errors:** `401 UNAUTHENTICATED`.
+**Errors:** `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED`.
+
+---
+
+### GET /v1/tasks/upcoming
+
+Returns open tasks that are due soon: `completedAt` is `null` and `dueAt` is between the server's current time and the current time plus the window. A task due exactly now counts as upcoming, not due. Once its `dueAt` passes, it moves to the due list.
+
+Tasks that are due later than the window, and tasks with no `dueAt`, are not included. They appear only in `GET /v1/tasks`.
+
+**Auth:** Bearer
+
+**Query parameters:** `category`, `limit`, `cursor`, and:
+
+| Parameter | Type | Default | Rules |
+| --- | --- | --- | --- |
+| `hours` | integer | 24 | 1 to 168. The size of the window in hours. |
+
+**Sort:** `dueAt` ascending (soonest first), then `id`. Not configurable.
+
+Example: `GET /v1/tasks/upcoming?hours=6&limit=5`
+
+**Response: 200 OK**
+
+```json
+{
+  "data": [
+    {
+      "id": "t3000000-0000-4000-8000-000000000003",
+      "category": "work",
+      "title": "Send invoice",
+      "notes": "Client A, November hours",
+      "priority": 2,
+      "dueAt": "2026-11-28T15:00:00.000Z",
+      "completedAt": null,
+      "createdAt": "2026-11-25T09:00:00.000Z",
+      "updatedAt": "2026-11-25T09:00:00.000Z",
+      "version": 1
+    }
+  ],
+  "page": {
+    "limit": 5,
+    "total": 1,
+    "hasMore": false,
+    "nextCursor": null
+  }
+}
+```
+
+**Errors:** `400 VALIDATION_FAILED` (for example `hours` outside 1 to 168), `401 UNAUTHENTICATED`.
+
+---
+
+### GET /v1/tasks/completed
+
+Returns tasks that have been marked complete: `completedAt` is not `null`. The task's `dueAt` does not matter. Reopening a task removes it from this list.
+
+**Auth:** Bearer
+
+**Query parameters:** `category`, `limit`, `cursor`
+
+**Sort:** `completedAt` descending (most recently completed first), then `id` descending. Not configurable.
+
+Example: `GET /v1/tasks/completed?limit=5`
+
+**Response: 200 OK**
+
+```json
+{
+  "data": [
+    {
+      "id": "t4000000-0000-4000-8000-000000000004",
+      "category": "shopping",
+      "title": "Buy printer paper",
+      "notes": null,
+      "priority": 0,
+      "dueAt": null,
+      "completedAt": "2026-11-28T10:15:00.000Z",
+      "createdAt": "2026-11-26T08:00:00.000Z",
+      "updatedAt": "2026-11-28T10:15:00.000Z",
+      "version": 2
+    }
+  ],
+  "page": {
+    "limit": 5,
+    "total": 1,
+    "hasMore": false,
+    "nextCursor": null
+  }
+}
+```
+
+**Errors:** `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED`.
 
 ---
 
@@ -410,7 +573,7 @@ Creates a task. If `category` is omitted, the task is `other`.
   "title": "Buy groceries",
   "notes": "Milk, eggs, bread",
   "priority": 1,
-  "dueDate": "2026-11-28",
+  "dueAt": "2026-11-28T17:00:00.000Z",
   "category": "work"
 }
 ```
@@ -420,7 +583,7 @@ Creates a task. If `category` is omitted, the task is `other`.
 | `title` | string | Yes | Trimmed; 1 to 255 characters |
 | `notes` | string | No | Up to 5000 characters; `null` allowed |
 | `priority` | integer | No | 0, 1, or 2; default 1 |
-| `dueDate` | string | No | `YYYY-MM-DD`; `null` allowed |
+| `dueAt` | string | No | ISO 8601 date-time with `Z` or a UTC offset; `null` allowed; see [Writing `dueAt`](#shared-task-object) |
 | `category` | enum | No | `work`, `personal`, `shopping`, `health`, `errands`, or `other`; default `other` |
 
 **Response: 201 Created**
@@ -432,7 +595,7 @@ Creates a task. If `category` is omitted, the task is `other`.
   "title": "Buy groceries",
   "notes": "Milk, eggs, bread",
   "priority": 1,
-  "dueDate": "2026-11-28",
+  "dueAt": "2026-11-28T17:00:00.000Z",
   "completedAt": null,
   "createdAt": "2026-11-28T12:00:00.000Z",
   "updatedAt": "2026-11-28T12:00:00.000Z",
@@ -440,7 +603,7 @@ Creates a task. If `category` is omitted, the task is `other`.
 }
 ```
 
-**Idempotency:** if the same `Idempotency-Key` is sent again by the same user within 24 hours, the server returns the original `201` response (same body) and creates nothing new. The same key with a different request body returns `409 CONFLICT`.
+**Idempotency:** if the same `Idempotency-Key` is sent again by the same user within 24 hours, the server returns the original `201` response (same body) and creates nothing new. The same key with a different request body returns `409 CONFLICT`. To do this, the server stores the key, a hash of the request body, and the original response for each user for 24 hours.
 
 **Errors:** `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED`, `409 CONFLICT` (idempotency key reused with a different body).
 
@@ -464,7 +627,7 @@ Returns the shared task object.
 
 ### PATCH /v1/tasks/:taskId
 
-Partially updates a task. Only sent fields change. Send `null` to clear `notes` or `dueDate`.
+Partially updates a task. Only sent fields change. Send `null` to clear `notes` or `dueAt`.
 
 **Auth:** Bearer
 
@@ -475,7 +638,7 @@ Partially updates a task. Only sent fields change. Send `null` to clear `notes` 
 ```json
 {
   "title": "Buy groceries and snacks",
-  "dueDate": null,
+  "dueAt": null,
   "category": "work",
   "version": 1
 }
@@ -486,7 +649,7 @@ Partially updates a task. Only sent fields change. Send `null` to clear `notes` 
 | `title` | string | No | Same rules as create |
 | `notes` | string or null | No | Up to 5000 characters |
 | `priority` | integer | No | 0, 1, or 2 |
-| `dueDate` | string or null | No | `YYYY-MM-DD` or `null` to clear |
+| `dueAt` | string or null | No | ISO 8601 date-time with `Z` or a UTC offset, or `null` to clear |
 | `category` | enum | No | One of the category values |
 | `version` | integer | No | If sent, must match the current version |
 
@@ -503,7 +666,7 @@ Returns the updated task with `version` incremented by 1.
   "title": "Buy groceries and snacks",
   "notes": "Milk, eggs, bread",
   "priority": 1,
-  "dueDate": null,
+  "dueAt": null,
   "completedAt": null,
   "createdAt": "2026-11-28T12:00:00.000Z",
   "updatedAt": "2026-11-28T12:15:00.000Z",
@@ -541,7 +704,7 @@ Returns the task. `completedAt` is set and `version` is incremented on the first
   "title": "Buy groceries and snacks",
   "notes": "Milk, eggs, bread",
   "priority": 1,
-  "dueDate": null,
+  "dueAt": null,
   "completedAt": "2026-11-28T12:30:00.000Z",
   "createdAt": "2026-11-28T12:00:00.000Z",
   "updatedAt": "2026-11-28T12:30:00.000Z",
@@ -565,7 +728,7 @@ Marks the task open again and clears `completedAt`. Idempotent: reopening an ope
 
 **Response: 200 OK**
 
-Returns the task with `completedAt: null`.
+Returns the task with `completedAt: null`. `version` is incremented on the first call only.
 
 **Errors:** `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED`, `404 NOT_FOUND`.
 
@@ -620,7 +783,7 @@ Body:
       "title": "Buy groceries",
       "notes": "Milk, eggs, bread",
       "priority": 1,
-      "dueDate": "2026-11-28",
+      "dueAt": "2026-11-28T17:00:00.000Z",
       "completedAt": null,
       "createdAt": "2026-11-28T12:00:00.000Z",
       "updatedAt": "2026-11-28T12:00:00.000Z"
@@ -664,7 +827,7 @@ Schedules permanent deletion of the account in 14 days. Revokes all sessions imm
 }
 ```
 
-Repeating the request while deletion is already scheduled returns `202` with the original `scheduledDeletionAt`. The date does not move.
+`scheduledDeletionAt` is the same value that `deletionScheduledAt` shows on the user object: the request time plus 14 days. Repeating the request while deletion is already scheduled returns `202` with the original `scheduledDeletionAt`. The date does not move.
 
 **Errors**
 
@@ -713,12 +876,17 @@ Checks that the database is reachable by running `select 1` through the pool.
 }
 ```
 
-The response never includes connection details or error messages.
+The response never includes connection details or error messages. These exact JSON shapes are part of the contract.
 
 ---
 
 ## Notes for Implementers
 
 - **Validation source of truth:** each request and response shape maps to a Zod schema in `packages/shared`. This document and those schemas must change together.
-- **Versioning:** breaking changes move to `/v2`. Additive changes (new optional fields) are allowed within `/v1`. Clients must ignore unknown response fields.
+- **Versioning:** breaking changes move to `/v2`. Additive changes (new optional fields) are allowed within `/v1`. Clients must ignore unknown response fields. The changes in this revision were made before the first release, so they did not need a new version.
+- **Route order:** register `/tasks/due`, `/tasks/upcoming`, and `/tasks/completed` before `/tasks/:taskId`. Otherwise Express reads the word as a task ID and returns `400 VALIDATION_FAILED`.
+- **Server clock:** "due" means `dueAt < now` and "upcoming" means `now <= dueAt <= now + hours`, where `now` is read once per request. Never use a client-supplied date for these.
+- **Counts:** `page.total` comes from a count query using the same filters as the list query, without `limit` or `cursor`.
+- **Database changes this revision needs** (to be recorded in `database.md`): replace `due_date date` with `due_at timestamptz`, rebuild `idx_tasks_open_due` on `(user_id, due_at) WHERE completed_at IS NULL`, and keep `idx_tasks_user_completed` for the completed endpoint.
+- **Account deletion storage:** `deletionScheduledAt` and `scheduledDeletionAt` are the time of permanent deletion (request time plus 14 days). The database column that backs them must hold that value, or the API must derive it, so that both agree.
 - **Pending decisions** from `TECH_STACK.md` affect this contract: the rate-limit store (in-memory for one instance) and the Express 5 choice do not change request or response shapes.
