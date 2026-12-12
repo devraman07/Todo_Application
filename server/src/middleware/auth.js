@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { CODES } from "../errors/codes.js";
 import { buildErrorBody } from "../errors/response.js";
 import { refreshTokensRepository } from "../features/auth/refreshTokensRepository.js";
+import config from "../config/env.js";
 
 export const authMiddleware = (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -19,7 +20,7 @@ export const authMiddleware = (req, res, next) => {
 
   const token = authHeader.split(" ")[1];
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || "secret");
+    const decoded = jwt.verify(token, config.JWT_SECRET || "secret");
     // Map JWT 'sub' to 'userId' for consistency with the rest of the codebase
     req.user = { ...decoded, userId: decoded.sub };
     next();
@@ -60,8 +61,8 @@ export const refreshAuthMiddleware = async (req, res, next) => {
     if (origin) {
       // In production, validate against allowed origins
       // For now, basic check - reject unknown origins with 403
-      const allowedOrigins = process.env.ALLOWED_ORIGINS
-        ? process.env.ALLOWED_ORIGINS.split(",")
+      const allowedOrigins = config.ALLOWED_ORIGINS
+        ? config.ALLOWED_ORIGINS.split(",")
         : [];
 
       if (allowedOrigins.length > 0 && !allowedOrigins.includes(origin)) {

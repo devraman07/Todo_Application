@@ -1,4 +1,5 @@
 import { todoService } from "./TodoService.js";
+import { rowToTask } from "./taskMapper.js";
 
 
 export const todoController = {
@@ -15,13 +16,13 @@ export const todoController = {
     }
 
     const todo = await todoService.createTodo(userId, { title, notes, priority, dueAt, category }, idempotencyKey);
-    res.status(201).json(todo);
+    res.status(201).json(rowToTask(todo));
   },
 
   async getTodoById(req, res) {
     const id = req.params.id;
     const todo = await todoService.getTodoById(id, req.user.userId);
-    res.json(todo);
+    res.json(rowToTask(todo));
   },
 
   async getUserTodos(req, res) {
@@ -37,7 +38,10 @@ export const todoController = {
       cursor,
       category,
     });
-    res.json({ data: todos.data, page: todos.page });
+    res.json({
+      data: todos.data.map(rowToTask),
+      page: todos.page,
+    });
   },
 
   async getDueTasks(req, res) {
@@ -59,7 +63,10 @@ export const todoController = {
       cursor,
       category,
     });
-    res.json({ data: todos.data, page: todos.page });
+    res.json({
+      data: todos.data.map(rowToTask),
+      page: todos.page,
+    });
   },
 
   async getUpcomingTasks(req, res) {
@@ -81,7 +88,10 @@ export const todoController = {
       cursor,
       category,
     });
-    res.json({ data: todos.data, page: todos.page });
+    res.json({
+      data: todos.data.map(rowToTask),
+      page: todos.page,
+    });
   },
 
   async getCompletedTasks(req, res) {
@@ -94,7 +104,10 @@ export const todoController = {
       cursor,
       category,
     });
-    res.json({ data: todos.data, page: todos.page });
+    res.json({
+      data: todos.data.map(rowToTask),
+      page: todos.page,
+    });
   },
 
   async updateTodo(req, res) {
@@ -111,7 +124,7 @@ export const todoController = {
     }
 
     const todo = await todoService.updateTodo(id, req.user.userId, { title, notes, priority, dueAt, category, version });
-    res.json(todo);
+    res.json(rowToTask(todo));
   },
 
   async deleteTodo(req, res) {
@@ -123,12 +136,12 @@ export const todoController = {
   async completeTodo(req, res) {
     const id = req.params.id;
     const todo = await todoService.completeTodo(id, req.user.userId);
-    res.json(todo);
+    res.json(rowToTask(todo));
   },
 
   async reopenTodo(req, res) {
     const id = req.params.id;
     const todo = await todoService.reopenTodo(id, req.user.userId);
-    res.json(todo);
+    res.json(rowToTask(todo));
   },
 };

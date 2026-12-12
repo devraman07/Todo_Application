@@ -2,9 +2,11 @@ import { db } from "../../db/index.js";
 import { tasks } from "../../schemas/index.js";
 import { eq, isNull, gte, lt, gt, desc, asc, sql, and } from "drizzle-orm";
 
+
 export const todoRepository = {
   async create({ userId, category, title, notes, priority, dueAt }, tx) {
     const dbClient = tx || db;
+    // dueAt is already a Date (validated by bodyToDB/service layer) or undefined
     const [todo] = await dbClient.insert(tasks).values({
       userId,
       category,

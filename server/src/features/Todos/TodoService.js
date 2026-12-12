@@ -2,54 +2,29 @@ import { todoRepository } from "./TodoRepository.js";
 import { db } from "../../db/index.js";
 import { eq, isNull, gte, lt, gt, desc, asc, sql, and } from "drizzle-orm";
 import { tasks } from "../../schemas/index.js";
-import { idempotencyRepository } from "./idempotencyRepository.js";
+
+import { bodyToDB } from "./taskMapper.js";
+import { createTaskWithIdempotency } from "../../db/transactions/createTaskWithIdempotency.js";
 
 export const todoService = {
   async createTodo(userId, { category, title, notes, priority, dueAt }, idempotencyKey) {
+    // Convert request body values to database-ready values (string -> Date conversion)
+    const dbValues = bodyToDB({ category, title, notes, priority, dueAt });
+
     // If no idempotency key, just create the todo
     if (!idempotencyKey) {
-      return await todoRepository.create({ userId, category, title, notes, priority, dueAt });
+      return await todoRepository.create({ userId, category: dbValues.category, title: dbValues.title, notes: dbValues.notes, priority: dbValues.priority, dueAt: dbValues.dueAt });
     }
 
     // With idempotency key: wrap key reservation, task creation, and response save in a single transaction
-    return await db.transaction(async (tx) => {
-      const { status, record } = await idempotencyRepository.getOrReserveKey(
-        userId,
-        idempotencyKey,
-        "/tasks",
-        "POST",
-        { category, title, notes, priority, dueAt },
-        tx // pass transaction to use the same tx
-      );
-
-      if (status === "CONFLICT") {
-        const error = new Error("Idempotency-Key used with different request body");
-        error.status = 409;
-        throw error;
-      }
-      if (status === "EXISTS") {
-        return JSON.parse(record.responseBody);
-      }
-      if (status === "PROCESSING") {
-        const error = new Error("Request already processing");
-        error.status = 409;
-        throw error;
-      }
-
-      // Create the todo within the same transaction
-      const todo = await todoRepository.create({
-        userId,
-        category,
-        title,
-        notes,
-        priority,
-        dueAt,
-      }, tx);
-
-      // Save response within the same transaction
-      await idempotencyRepository.saveResponse(userId, idempotencyKey, 201, todo, tx);
-
-      return todo;
+    return await createTaskWithIdempotency({
+      userId,
+      category: dbValues.category,
+      title: dbValues.title,
+      notes: dbValues.notes,
+      priority: dbValues.priority,
+      dueAt: dbValues.dueAt,
+      idempotencyKey,
     });
   },
 

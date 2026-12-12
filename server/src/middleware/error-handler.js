@@ -49,7 +49,16 @@ export function errorHandler(err, req, res, next) {
   const { statusCode, code } = mapping
 
   // Step 4: Build the error body
-  let bodyMessage = code === 'RATE_LIMITED' ? 'Too many requests. Please try again later.' : err.message || 'An error occurred'
+  // For INTERNAL_ERROR, never expose the raw error message - use a fixed message
+  // The real error is logged elsewhere (not shown to the client)
+  let bodyMessage;
+  if (code === 'INTERNAL_ERROR') {
+    bodyMessage = 'An unexpected error occurred';
+  } else if (code === 'RATE_LIMITED') {
+    bodyMessage = 'Too many requests. Please try again later.';
+  } else {
+    bodyMessage = err.message || 'An error occurred';
+  }
 
   // For RATE_LIMITED, ensure Retry-After header is set
   if (code === 'RATE_LIMITED' && mapping.retryAfter) {

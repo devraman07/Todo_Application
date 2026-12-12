@@ -5,68 +5,14 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { CODES } from "../../errors/codes.js";
-import { db } from "../../db/index.js";
+import { registerUser } from "../../db/transactions/registerUser.js";
+import config from "../../config/env.js";
 
 export const userService = {
   // Register - POST /v1/auth/register
   // Transaction: register user + create refresh token in single transaction
   async register(email, password, displayName) {
-    // Normalize email
-    const normalizedEmail = email.trim().toLowerCase();
-
-    return await db.transaction(async (tx) => {
-      // Check existing user within transaction
-      const existingUser = await userRepository.findByEmail(normalizedEmail, tx);
-      if (existingUser) {
-        const error = new Error("Unable to create account with these details.");
-        error.status = 409;
-        error.code = CODES.CONFLICT;
-        throw error;
-      }
-
-      // Hash password with bcrypt cost 12 (or lower in test environment)
-      const passwordHash = await bcrypt.hash(password, 12);
-
-      const user = await userRepository.create({
-        email: normalizedEmail,
-        passwordHash,
-        displayName,
-      }, tx);
-
-      // Generate JWT access token (15 minutes = 900 seconds per contract)
-      const accessToken = jwt.sign(
-        {
-          sub: user.id,
-          email: user.email,
-        },
-        process.env.JWT_SECRET,
-        {
-          expiresIn: "900s",
-        }
-      );
-
-      // Generate 256-bit random refresh token (only hash is stored)
-      const refreshToken = crypto.randomBytes(32).toString("hex");
-      const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
-
-      // Store refresh token in refresh_tokens table within same transaction
-      await refreshTokensRepository.create({
-        userId: user.id,
-        tokenHash: refreshTokenHash,
-        familyId: uuidv4(),
-        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
-      }, tx);
-
-      return {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        createdAt: user.createdAt,
-        deletedAt: user.deletedAt,
-        accessToken,
-        refreshToken,
-      };
-    });
+    return await registerUser({ email, password, displayName });
   },
 
   // Login - POST /v1/auth/login
@@ -109,7 +55,7 @@ export const userService = {
         sub: user.id,
         email: user.email,
       },
-      process.env.JWT_SECRET,
+      config.JWT_SECRET,
       {
         expiresIn: "900s",
       }
@@ -174,7 +120,7 @@ export const userService = {
         sub: user.id,
         email: user.email,
       },
-      process.env.JWT_SECRET || "secret",
+      config.JWT_SECRET || "secret",
       {
         expiresIn: "900s",
       }

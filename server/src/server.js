@@ -9,11 +9,12 @@ import { notFoundHandler } from "./middleware/not-found.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import rateLimit from "express-rate-limit";
+import config from "./config/env.js";
 
 const app = express();
 
-// Validate JWT_SECRET at startup
-if (!process.env.JWT_SECRET) {
+// Validate JWT_SECRET at startup (using config module)
+if (!config.JWT_SECRET) {
   console.error('ERROR: JWT_SECRET environment variable is not set');
   process.exit(1);
 }
@@ -54,9 +55,9 @@ app.get("/health/live", (req, res) => {
 
 app.get("/health/ready", async (req, res, next) => {
   try {
-    const { db } = await import("./db/index.js");
+    const db = await import("./db/index.js");
     const { sql } = await import("drizzle-orm");
-    await db.execute(sql`SELECT 1`);
+    await db.default.execute(sql`SELECT 1`);
     res.status(200).json({ status: "ok", database: "ok" });
   } catch (error) {
     res.status(503).json({ status: "unavailable", database: "unreachable" });
