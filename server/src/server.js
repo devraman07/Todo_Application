@@ -10,10 +10,11 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import rateLimit from "express-rate-limit";
 import config from "./config/env.js";
+import { setupSwagger } from "./config/swagger.js";
 
 const app = express();
 
-// Validate JWT_SECRET at startup (using config module)
+
 if (!config.JWT_SECRET) {
   console.error('ERROR: JWT_SECRET environment variable is not set');
   process.exit(1);
@@ -27,28 +28,27 @@ app.use(helmet());
 app.use(express.json());
 app.use(cookieParser());
 
-// Rate limiting middleware
+
 const limiter = rateLimit;
 
-// General API rate limit: 100 requests per 15 minutes
+
 app.use('/v1/', limiter({ windowMs: 15 * 60 * 1000, max: 100 }));
 
-// Stricter rate limits for auth endpoints
+
 const authLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 5 });
 app.use('/v1/auth', authLimiter);
 
-// Even stricter rate limit for refresh endpoint
+
 const refreshLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 10 });
 app.use('/v1/auth/refresh', refreshLimiter);
 
-// Generate and add X-Request-Id to every response
+
 app.use(requestIdMiddleware);
 
 app.get("/", (req, res) => {
   res.send("Todo API Running");
 });
 
-// Health check endpoints per backend API contract
 app.get("/health/live", (req, res) => {
   res.status(200).json({ status: "ok" });
 });
@@ -68,16 +68,20 @@ app.use("/v1/auth", userRoutes);
 app.use("/v1/tasks", todoRoutes);
 app.use("/v1/account", accountRoutes);
 
-// 404 not-found handler — mounted before error handler
+// Setup Swagger documentation - must be mounted before error handlers
+setupSwagger(app);
+
 app.use(notFoundHandler);
 
-// Error-handling middleware — mounted last
+
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 3000;
+
 if (process.env.NODE_ENV !== "test") {
   app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
+    console.log(`Swagger documentation available at http://localhost:${PORT}/api-docs`);
   });
 }
 
