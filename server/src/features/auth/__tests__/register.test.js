@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
-import app from '../../server.js';
+import app from '../../../server.js';
 
 // Mock the database and services
 vi.mock('../../db/index.js', () => ({
@@ -18,7 +18,7 @@ vi.mock('../../db/index.js', () => ({
   },
 }));
 
-vi.mock('../../features/users/userService.js', () => ({
+vi.mock('../../../features/users/userService.js', () => ({
   userService: {
     register: vi.fn(),
     login: vi.fn(),
@@ -28,7 +28,7 @@ vi.mock('../../features/users/userService.js', () => ({
   },
 }));
 
-vi.mock('../../features/auth/refreshTokensRepository.js', () => ({
+vi.mock('../../../features/auth/refreshTokensRepository.js', () => ({
   refreshTokensRepository: {
     create: vi.fn(),
     findByHash: vi.fn(),
@@ -36,8 +36,8 @@ vi.mock('../../features/auth/refreshTokensRepository.js', () => ({
   },
 }));
 
-import { userService } from '../../features/users/userService.js';
-import { refreshTokensRepository } from '../../features/auth/refreshTokensRepository.js';
+import { userService } from '../../../features/users/userService.js';
+import { refreshTokensRepository } from '../../../features/auth/refreshTokensRepository.js';
 
 describe('POST /v1/auth/register', () => {
   beforeEach(() => {
@@ -142,7 +142,7 @@ describe('POST /v1/auth/register', () => {
       .post('/v1/auth/register')
       .send({
         email: 'test@example.com',
-        password: 'password123',
+        password: 'password1234', // 12 bytes, passes length check but is common
       })
       .expect(400);
 
@@ -170,7 +170,7 @@ describe('POST /v1/auth/register', () => {
       .send({
         email: 'test@example.com',
         password: 'StrongPassword123!',
-        displayName: '   ',
+        displayName: '', // empty string should fail validation
       })
       .expect(400);
 

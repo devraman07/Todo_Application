@@ -72,17 +72,23 @@ export const userController = {
       }
 
       // Validate displayName length (1-100 chars, trimmed per contract)
-      const trimmedDisplayName = displayName ? displayName.trim() : undefined;
-      if (trimmedDisplayName && (trimmedDisplayName.length < 1 || trimmedDisplayName.length > 100)) {
-        return res.status(400).json(
-          buildErrorBody({
-            statusCode: 400,
-            code: CODES.VALIDATION_FAILED,
-            message: "displayName must be between 1 and 100 characters.",
-            requestId: req.requestId,
-            details: [{ field: "displayName" }]
-          })
-        );
+      // displayName is optional but if provided (even as empty string), must be valid
+      let trimmedDisplayName;
+      if (displayName !== undefined) {
+        trimmedDisplayName = displayName.trim();
+        if (trimmedDisplayName.length < 1 || trimmedDisplayName.length > 100) {
+          return res.status(400).json(
+            buildErrorBody({
+              statusCode: 400,
+              code: CODES.VALIDATION_FAILED,
+              message: "displayName must be between 1 and 100 characters.",
+              requestId: req.requestId,
+              details: [{ field: "displayName" }]
+            })
+          );
+        }
+      } else {
+        trimmedDisplayName = undefined;
       }
 
       // Validate common passwords (per contract - reject well-known weak passwords)

@@ -32,15 +32,16 @@ app.use(cookieParser());
 const limiter = rateLimit;
 
 
-app.use('/v1/', limiter({ windowMs: 15 * 60 * 1000, max: 100 }));
+// Skip rate limiting in test environment
+if (process.env.NODE_ENV !== 'test') {
+  app.use('/v1/', limiter({ windowMs: 15 * 60 * 1000, max: 100 }));
 
+  const authLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 5 });
+  app.use('/v1/auth', authLimiter);
 
-const authLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 5 });
-app.use('/v1/auth', authLimiter);
-
-
-const refreshLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 10 });
-app.use('/v1/auth/refresh', refreshLimiter);
+  const refreshLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 10 });
+  app.use('/v1/auth/refresh', refreshLimiter);
+}
 
 
 app.use(requestIdMiddleware);

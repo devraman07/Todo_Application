@@ -32,6 +32,7 @@ const config = {
   DATABASE_URL: process.env.DATABASE_URL,
   NODE_ENV: process.env.NODE_ENV || "development",
   WITH_TIMEZONE,
+  ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || "http://localhost:5173",
 };
 
 export default config;

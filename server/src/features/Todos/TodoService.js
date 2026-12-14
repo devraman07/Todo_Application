@@ -1,6 +1,6 @@
 import { todoRepository } from "./TodoRepository.js";
 import { db } from "../../db/index.js";
-import { eq, isNull, gte, lt, gt, desc, asc, sql, and } from "drizzle-orm";
+import { eq, isNull, lte, lt, gt, desc, asc, sql, and } from "drizzle-orm";
 import { tasks } from "../../schemas/index.js";
 
 import { bodyToDB } from "./taskMapper.js";

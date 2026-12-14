@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import crypto from 'crypto';
-import app from '../../server.js';
+import app from '../../../server.js';
 
-vi.mock('../../features/users/userService.js', () => ({
+vi.mock('../../../features/users/userService.js', () => ({
   userService: {
     register: vi.fn(),
     login: vi.fn(),
@@ -13,7 +13,7 @@ vi.mock('../../features/users/userService.js', () => ({
   },
 }));
 
-vi.mock('../../features/auth/refreshTokensRepository.js', () => ({
+vi.mock('../../../features/auth/refreshTokensRepository.js', () => ({
   refreshTokensRepository: {
     create: vi.fn(),
     findByHash: vi.fn(),
@@ -21,8 +21,8 @@ vi.mock('../../features/auth/refreshTokensRepository.js', () => ({
   },
 }));
 
-import { userService } from '../../features/users/userService.js';
-import { refreshTokensRepository } from '../../features/auth/refreshTokensRepository.js';
+import { userService } from '../../../features/users/userService.js';
+import { refreshTokensRepository } from '../../../features/auth/refreshTokensRepository.js';
 
 describe('POST /v1/auth/refresh', () => {
   const mockUser = {

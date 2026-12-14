@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
-import app from '../../server.js';
+import app from '../../../server.js';
 
-vi.mock('../../features/users/userService.js', () => ({
+vi.mock('../../../features/users/userService.js', () => ({
   userService: {
     register: vi.fn(),
     login: vi.fn(),
@@ -12,7 +12,7 @@ vi.mock('../../features/users/userService.js', () => ({
   },
 }));
 
-vi.mock('../../features/auth/refreshTokensRepository.js', () => ({
+vi.mock('../../../features/auth/refreshTokensRepository.js', () => ({
   refreshTokensRepository: {
     create: vi.fn(),
     findByHash: vi.fn(),
@@ -20,7 +20,18 @@ vi.mock('../../features/auth/refreshTokensRepository.js', () => ({
   },
 }));
 
-import { userService } from '../../features/users/userService.js';
+vi.mock('../../../features/users/userRepository.js', () => ({
+  userRepository: {
+    findByEmail: vi.fn(),
+    findById: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
+}));
+
+import { userService } from '../../../features/users/userService.js';
+import { userRepository } from '../../../features/users/userRepository.js';
+import bcrypt from 'bcryptjs';
 
 describe('POST /v1/auth/login', () => {
   beforeEach(() => {
@@ -34,12 +45,15 @@ describe('POST /v1/auth/login', () => {
       displayName: 'Test User',
       createdAt: new Date().toISOString(),
       deletedAt: null,
+      passwordHash: await bcrypt.hash('StrongPassword123!', 12),
     };
 
+    userRepository.findByEmail.mockResolvedValue(mockUser);
+    userRepository.update.mockResolvedValue(mockUser);
     userService.login.mockResolvedValue({
       user: mockUser,
-      accessToken: 'mock-access-token',
-      refreshToken: 'mock-refresh-token',
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
       deletionCancelled: false,
     });
 
@@ -84,7 +98,12 @@ describe('POST /v1/auth/login', () => {
   });
 
   it('should return 401 when credentials are invalid', async () => {
-    userService.login.mockRejectedValue(new Error('Invalid credentials'));
+    // User not found
+    userRepository.findByEmail.mockResolvedValue(null);
+    const error = new Error('Invalid email or password.');
+    error.status = 401;
+    error.code = 'UNAUTHENTICATED';
+    userService.login.mockRejectedValue(error);
 
     const response = await request(app)
       .post('/v1/auth/login')
@@ -104,12 +123,15 @@ describe('POST /v1/auth/login', () => {
       displayName: 'Test User',
       createdAt: new Date().toISOString(),
       deletedAt: null,
+      passwordHash: await bcrypt.hash('StrongPassword123!', 12),
     };
 
+    userRepository.findByEmail.mockResolvedValue(mockUser);
+    userRepository.update.mockResolvedValue(mockUser);
     userService.login.mockResolvedValue({
       user: mockUser,
-      accessToken: 'mock-access-token',
-      refreshToken: 'mock-refresh-token',
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
       deletionCancelled: false,
     });
 
@@ -138,12 +160,15 @@ describe('POST /v1/auth/login', () => {
       displayName: 'Test User',
       createdAt: new Date().toISOString(),
       deletedAt: new Date().toISOString(),
+      passwordHash: await bcrypt.hash('StrongPassword123!', 12),
     };
 
+    userRepository.findByEmail.mockResolvedValue(mockUser);
+    userRepository.update.mockResolvedValue({ ...mockUser, deletedAt: null });
     userService.login.mockResolvedValue({
-      user: mockUser,
-      accessToken: 'mock-access-token',
-      refreshToken: 'mock-refresh-token',
+      user: { ...mockUser, deletedAt: null },
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
       deletionCancelled: true,
     });
 

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import app from '../../server.js';
+import app from '../../../server.js';
 
-vi.mock('../../features/users/userService.js', () => ({
+vi.mock('../../../features/users/userService.js', () => ({
   userService: {
     register: vi.fn(),
     login: vi.fn(),
@@ -13,7 +13,7 @@ vi.mock('../../features/users/userService.js', () => ({
   },
 }));
 
-import { userService } from '../../features/users/userService.js';
+import { userService } from '../../../features/users/userService.js';
 
 describe('GET /v1/auth/me', () => {
   const mockUser = {

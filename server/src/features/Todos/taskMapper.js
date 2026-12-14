@@ -60,6 +60,12 @@ export function dateToISOString(date) {
     return null;
   }
 
+  // If it's already a string, return as-is (assumed already ISO formatted).
+  // This keeps the mapper robust when mock/service data uses strings instead of Date objects.
+  if (typeof date === 'string') {
+    return date;
+  }
+
   // Ensure we get UTC with milliseconds
   const utc = new Date(date.getTime() + date.getTimezoneOffset() * 60000);
   return utc.toISOString();
