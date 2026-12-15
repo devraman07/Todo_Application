@@ -2,6 +2,7 @@
 // Sets deletion_scheduled_at to request time + 14 days, revokes all refresh tokens.
 // Reuses repository functions with the transaction executor.
 
+import { db } from "../index.js";
 import { userRepository } from "../features/users/userRepository.js";
 import { refreshTokensRepository } from "../features/auth/refreshTokensRepository.js";
 import { CODES } from "../errors/codes.js";

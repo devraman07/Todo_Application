@@ -2,6 +2,7 @@
 // Verifies credentials and creates/rotates refresh token in a single transaction.
 // Reuses repository functions with the transaction executor.
 
+import { db } from "../index.js";
 import { userRepository } from "../features/users/userRepository.js";
 import { refreshTokensRepository } from "../features/auth/refreshTokensRepository.js";
 import bcrypt from "bcryptjs";

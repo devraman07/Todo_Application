@@ -2,9 +2,11 @@
 // Revokes old row, inserts new row, in a single transaction.
 // Reuses repository functions with the transaction executor.
 
+import { db } from "../index.js";
 import { refreshTokensRepository } from "../features/auth/refreshTokensRepository.js";
 import { v4 as uuidv4 } from "uuid";
 import { CODES } from "../errors/codes.js";
+import crypto from "crypto";
 
 /**
  * Rotates a refresh token: revokes the old one and issues a new one.

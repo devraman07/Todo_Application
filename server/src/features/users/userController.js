@@ -123,7 +123,7 @@ export const userController = {
         email: user.email,
         displayName: user.displayName,
         createdAt: user.createdAt,
-        deletionScheduledAt: user.deletedAt,
+        deletedAt: user.deletedAt,
       };
 
       return res.status(201).json({

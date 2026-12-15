@@ -56,9 +56,9 @@ app.get("/health/live", (req, res) => {
 
 app.get("/health/ready", async (req, res, next) => {
   try {
-    const db = await import("./db/index.js");
+    const { db } = await import("./db/index.js");
     const { sql } = await import("drizzle-orm");
-    await db.default.execute(sql`SELECT 1`);
+    await db.execute(sql`SELECT 1`);
     res.status(200).json({ status: "ok", database: "ok" });
   } catch (error) {
     res.status(503).json({ status: "unavailable", database: "unreachable" });
