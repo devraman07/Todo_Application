@@ -9,10 +9,9 @@ const router = express.Router();
 
 // Rate limiter for login: 6 failed attempts per email, then 429
 // Skip when disabled in config
-const loginRateLimiter = config.app.enableRateLimit && config.NODE_ENV === 'test'
-  ? (req, res, next) => next() // no-op in test
-  : config.app.enableRateLimit
-    ? rateLimit({
+const loginRateLimiter = !config.app.enableRateLimit
+  ? (req, res, next) => next() // no-op when disabled
+  : rateLimit({
       windowMs: 15 * 60 * 1000, // 15 minutes
       max: 6, // limit each email to 6 requests per windowMs
       keyGenerator: (req) => {

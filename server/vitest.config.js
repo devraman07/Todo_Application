@@ -11,7 +11,6 @@ export default defineConfig({
       exclude: [
         'node_modules/',
         'src/server.js',
-        'src/config/**',
         '**/*.test.js',
       ],
     },

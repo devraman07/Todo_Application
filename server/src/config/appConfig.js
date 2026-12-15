@@ -8,6 +8,7 @@ const WEAK_PRODUCTION_SECRETS = new Set([
   "your-secret-key",
   "change-me",
   "replace-with-a-32-plus-character-secret",
+  "replace-with-a-32-plus-character-secret-for-production-min-32-chars",
 ]);
 
 const trimToUndefined = (value) =>
@@ -47,13 +48,11 @@ const appEnvSchema = z
         .max(65535, { error: "PORT must be between 1 and 65535" })
         .default(3000)
     ),
-    JWT_SECRET: z.preprocess(
-      trimToUndefined,
-      z.string({
-        error:
-          "JWT_SECRET is required — set JWT_SECRET in the env file for this environment (see .env.example)",
-      })
-    ),
+    // Optional at the field level on purpose: the "required" rule lives in
+    // superRefine below so that a production deploy missing JWT_SECRET still
+    // gets its ALLOWED_ORIGINS issue reported in the same pass (Zod skips
+    // superRefine when any field-level parse has already failed).
+    JWT_SECRET: z.preprocess(trimToUndefined, z.string().optional()),
     ALLOWED_ORIGINS: z.preprocess(
       (value) =>
         typeof value === "string"
@@ -83,9 +82,17 @@ const appEnvSchema = z
     ),
   })
   .superRefine((values, ctx) => {
+    if (!values.JWT_SECRET) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["JWT_SECRET"],
+        message:
+          "JWT_SECRET is required — set JWT_SECRET in the env file for this environment (see .env.example)",
+      });
+    }
     if (values.NODE_ENV === "production") {
       const secret = values.JWT_SECRET ?? "";
-      if (secret.length < 32 || WEAK_PRODUCTION_SECRETS.has(secret)) {
+      if (secret && (secret.length < 32 || WEAK_PRODUCTION_SECRETS.has(secret))) {
         ctx.addIssue({
           code: "custom",
           path: ["JWT_SECRET"],

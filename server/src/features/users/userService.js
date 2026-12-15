@@ -55,7 +55,7 @@ export const userService = {
         sub: user.id,
         email: user.email,
       },
-      config.JWT_SECRET,
+      config.app.jwtSecret,
       {
         expiresIn: "900s",
       }

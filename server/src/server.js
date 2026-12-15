@@ -9,19 +9,14 @@ import { notFoundHandler } from "./middleware/not-found.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import rateLimit from "express-rate-limit";
-import config from "./config/env.js";
+import config from "./config/index.js";
 import { setupSwagger } from "./config/swagger.js";
 
 const app = express();
 
 
-if (!config.JWT_SECRET) {
-  console.error('ERROR: JWT_SECRET environment variable is not set');
-  process.exit(1);
-}
-
 app.use(cors({
-  origin: "http://localhost:5173",
+  origin: config.app.allowedOrigins,
   credentials: true,
 }));
 app.use(helmet());
@@ -32,8 +27,10 @@ app.use(cookieParser());
 const limiter = rateLimit;
 
 
-// Skip rate limiting in test environment
-if (process.env.NODE_ENV !== 'test') {
+// Skip rate limiting in test environment; also controlled via config flag
+if (!config.app.enableRateLimit) {
+  // No rate limiting anywhere
+} else {
   app.use('/v1/', limiter({ windowMs: 15 * 60 * 1000, max: 100 }));
 
   const authLimiter = limiter({ windowMs: 15 * 60 * 1000, max: 5 });
@@ -77,9 +74,9 @@ app.use(notFoundHandler);
 
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 3000;
+const PORT = config.app.port;
 
-if (process.env.NODE_ENV !== "test") {
+if (config.app.startServer) {
   app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
     console.log(`Swagger documentation available at http://localhost:${PORT}/api-docs`);

@@ -53,7 +53,14 @@ describe("parseAppConfig", () => {
   });
 
   it("rejects weak/short JWT_SECRET in production (Review Focus #3)", () => {
-    for (const weak of ["secret", "test-secret-key-for-testing-only", "short"]) {
+    for (const weak of [
+      "secret",
+      "test-secret-key-for-testing-only",
+      "short",
+      // The exact placeholder shipped in server/.env.example — copying it
+      // verbatim into production must fail validation.
+      "replace-with-a-32-plus-character-secret-for-production-min-32-chars",
+    ]) {
       let caught;
       try {
         parseAppConfig({

@@ -1,16 +1,11 @@
 import { vi } from 'vitest';
 
-// Mock environment variables
-process.env.JWT_SECRET = 'test-secret-key-for-testing-only';
-process.env.PORT = '3001';
+// Set test environment — config loader (.env.test) will supply the rest
 process.env.NODE_ENV = 'test';
-process.env.DATABASE_URL = 'postgresql://postgres:todo_password@localhost:5433/todo_test';
-process.env.ALLOWED_ORIGINS = 'http://localhost:5173';
 
-// Global test timeout
 vi.setConfig({ testTimeout: 10000 });
 
-// Mock console.log and console.warn to reduce noise in tests, but keep console.error for debugging
+// Mock console to reduce noise in tests
 global.console = {
   ...console,
   log: vi.fn(),
