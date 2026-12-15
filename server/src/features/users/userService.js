@@ -6,7 +6,7 @@ import crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { CODES } from "../../errors/codes.js";
 import { registerUser } from "../../db/transactions/registerUser.js";
-import config from "../../config/env.js";
+import config from "../../config/index.js";
 
 export const userService = {
   // Register - POST /v1/auth/register
@@ -120,7 +120,7 @@ export const userService = {
         sub: user.id,
         email: user.email,
       },
-      config.JWT_SECRET || "secret",
+      config.app.jwtSecret,
       {
         expiresIn: "900s",
       }

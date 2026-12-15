@@ -10,7 +10,7 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { CODES } from "../../errors/codes.js";
-import config from "../../config/env.js";
+import config from "../../config/index.js";
 
 /**
  * Registers a new user with a refresh token, in a single transaction.
@@ -49,7 +49,7 @@ export async function registerUser({ email, password, displayName }) {
         sub: user.id,
         email: user.email,
       },
-      config.JWT_SECRET,
+      config.app.jwtSecret,
       {
         expiresIn: "900s",
       }

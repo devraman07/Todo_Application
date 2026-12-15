@@ -2,7 +2,7 @@ import { userService } from "./userService.js";
 import { buildErrorBody } from "../../errors/response.js";
 import { CODES } from "../../errors/codes.js";
 import jwt from "jsonwebtoken";
-import config from "../../config/env.js";
+import config from "../../config/index.js";
 
 // Common passwords list for validation (per contract requirement)
 const COMMON_PASSWORDS = new Set([
@@ -219,7 +219,7 @@ export const userController = {
           sub: user.id,
           email: user.email,
         },
-        config.JWT_SECRET,
+        config.app.jwtSecret,
         {
           expiresIn: "900s",
         }

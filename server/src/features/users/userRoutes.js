@@ -3,15 +3,16 @@ import rateLimit from "express-rate-limit";
 import { authMiddleware, refreshAuthMiddleware } from "../../middleware/auth.js";
 import { userController } from "./userController.js";
 import { ipKeyGenerator } from "express-rate-limit";
-import config from "../../config/env.js";
+import config from "../../config/index.js";
 
 const router = express.Router();
 
 // Rate limiter for login: 6 failed attempts per email, then 429
-// Skip in test environment
-const loginRateLimiter = config.NODE_ENV === 'test'
+// Skip when disabled in config
+const loginRateLimiter = config.app.enableRateLimit && config.NODE_ENV === 'test'
   ? (req, res, next) => next() // no-op in test
-  : rateLimit({
+  : config.app.enableRateLimit
+    ? rateLimit({
       windowMs: 15 * 60 * 1000, // 15 minutes
       max: 6, // limit each email to 6 requests per windowMs
       keyGenerator: (req) => {

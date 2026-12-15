@@ -3,18 +3,19 @@
 // Reuses repository functions with the transaction executor.
 
 import { db } from "../index.js";
-import { userRepository } from "../features/users/userRepository.js";
+import { userRepository } from "../../features/users/userRepository.js";
 import { refreshTokensRepository } from "../features/auth/refreshTokensRepository.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import { CODES } from "../errors/codes.js";
-import config from "../config/env.js";
+import { CODES } from "../../errors/codes.js";
+import config from "../../config/index.js";
+import { v4 as uuidv4 } from "uuid";
 
 /**
  * Logs in a user, verifying credentials and creating/rotating refresh token.
  * Handles cancellation of pending account deletion on login.
-// @param {object} input - { email, password }
+ * @param {object} input - { email, password }
  * @param {string} input.email - User email (will be trimmed and lowercased)
  * @param {string} input.password - User password
  * @returns {object} { user, accessToken, refreshToken, deletionCancelled }
@@ -58,7 +59,7 @@ export async function loginUser({ email, password }) {
         sub: user.id,
         email: user.email,
       },
-      config.JWT_SECRET,
+      config.app.jwtSecret,
       {
         expiresIn: "900s",
       }
